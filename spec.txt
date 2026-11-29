@@ -1,0 +1,154 @@
+tpt-ocr: Design Specification v0.2
+1. Executive Summary
+tpt-ocr is a modular, high-performance, pure-Rust Optical Character Recognition engine. It provides state-of-the-art accuracy for modern documents while maintaining a tiny memory footprint, deterministic execution, and no_std compatibility.
+It is built entirely from first principles, utilizing a strict clean-room methodology to ensure zero license contamination, and relies exclusively on MIT-licensed (or dual MIT/Apache-2.0 where MIT is selected) dependencies.
+2. Core Philosophy & Constraints
+Strict MIT Licensing:
+Crates: All Rust dependencies must be MIT or dual MIT/Apache-2.0. No Apache-2.0-only dependencies.
+Models & Weights: All pre-trained weights and datasets must be MIT, BSD, CC0, or public domain. No Apache-2.0-only models (e.g., PaddleOCR, Tesseract).
+Clean-Room Implementation: We do not port or wrap existing OCR engines. Algorithms are implemented directly from their foundational mathematical papers.
+Zero-Copy Image Processing: Image cropping and slicing operate on memory views without allocation.
+no_std + alloc Core: The core pipeline (preprocessing, classical CV, post-processing) is no_std compatible. Only the tensor math backend requires std.
+Pipeline-Driven: Every stage is a trait. Users can swap out the default text detector for a custom one without touching the recognizer.
+3. High-Level Architecture
+The engine is a strict, unidirectional pipeline.
+[ Raw Image ] 
+      │
+      ▼
+┌─────────────────────────────────────┐
+│ 1. PREPROCESSOR (Classical CV)      │  -> Grayscale, Binarize, Deskew
+└─────────────────────────────────────┘
+      │
+      ▼
+┌─────────────────────────────────────┐
+│ 2. DETECTOR (Localization)          │  -> Find text regions (Polygons/Boxes)
+└─────────────────────────────────────┘
+      │
+      ▼
+┌─────────────────────────────────────┐
+│ 3. RECOGNIZER (Transcription)       │  -> Crop regions, run sequence model
+└─────────────────────────────────────┘
+      │
+      ▼
+┌─────────────────────────────────────┐
+│ 4. POST-PROCESSOR (Layout & Fix)    │  -> Reading order, cleanup, confidence
+└─────────────────────────────────────┘
+      │
+      ▼
+[ Structured Document Output ]
+4. Detailed Module Design & Clean-Room Math
+4.1. The Image Representation (OcrImage)
+Standard image crates clone data when cropping. tpt-ocr uses OcrImage, a zero-copy, strided image buffer.
+
+/// A zero-copy view into an image buffer.
+pub struct OcrImage<'a> {
+    data: &'a [u8],
+    width: usize,
+    height: usize,
+    stride: usize, // Allows for zero-copy sub-region slicing
+    channels: u8,
+}
+
+4.2. Stage 1: Preprocessor
+Handles classical computer vision tasks.
+Algorithms: Fast grayscale conversion, Sauvola adaptive thresholding (implemented clean-room from the 1995 paper), and projection-profile deskewing.
+Dependencies: Pure Rust math. No external CV crates required for this stage to keep the binary tiny.
+4.3. Stage 2: Detector (Localization)
+Identifies where the text is.
+Clean-Room Architecture: Instead of using Apache-2.0 PaddleOCR DBNet, we will implement a clean-room Differentiable Binarization (DB) or EAST detector based purely on the original academic papers (which are MIT/BSD compatible in their mathematical formulations).
+Post-Processing: We implement a clean-room Suzuki-Abe contour finding algorithm (public domain/academic) to extract polygons from the probability map, simplifying them into bounding boxes.
+
+Trait Definition:
+pub trait Detector {
+    fn detect(&self, image: &OcrImage) -> Result<Vec<TextRegion>, OcrError>;
+}
+
+4.4. Stage 3: Recognizer (Transcription)
+Takes the cropped TextRegions and converts them to strings.
+Clean-Room Architecture: We use a CRNN (Convolutional Recurrent Neural Network) with CTC (Connectionist Temporal Classification) decoding. The CRNN architecture (Shi et al., 2015) is academic and free to implement clean-room.
+Model Weights: We will train our own lightweight CRNN from scratch using open, MIT/CC0 datasets (like MJSynth or SynthText), or use TrOCR (Microsoft, MIT licensed) if a transformer-based approach is preferred.
+CTC Decoding: A pure-Rust, highly-optimized greedy CTC decoder.
+4.5. Stage 4: Post-Processor
+Structures the raw (Polygon, String) pairs into a readable document.
+Reading Order: A clean-room implementation of the XY-Cut algorithm to determine reading order in multi-column layouts.
+Text Cleanup: Unicode normalization (using the unicode-normalization crate, MIT licensed).
+5. Inference Backend Abstraction
+To maintain strict MIT compliance and avoid heavy C++ FFI where possible, the tensor math is abstracted.
+
+pub trait TensorBackend {
+    fn load_model(&mut self, model_bytes: &[u8]) -> Result<(), OcrError>;
+    fn run_inference(&self, input: &Tensor) -> Result<Tensor, OcrError>;
+}
+
+Initial Implementations (Strictly MIT/Dual-MIT):
+TractBackend: Wraps the tract crate (Dual MIT/Apache-2.0, we select MIT). tract is a pure-Rust ONNX inference engine. This is preferred over ort (which wraps the C++ ONNX Runtime) because it keeps the dependency tree purely Rust and strictly MIT-compliant without C++ build-script headaches.
+NativeBackend: A pure-Rust, no_std-compatible inference engine. Uses hand-written, SIMD-optimized matrix multiplications. Used for WASM, embedded, and edge devices.
+6. Dependency Audit (v0.2)
+To guarantee compliance, the initial Cargo.toml will strictly limit dependencies to:
+
+Crate
+Purpose
+License
+Status
+image
+Image decoding (PNG/JPEG)
+MIT / Apache-2.0
+✅ Allowed (MIT)
+tract-onnx
+ONNX model inference
+MIT / Apache-2.0
+✅ Allowed (MIT)
+unicode-normalization
+Text cleanup
+MIT / Apache-2.0
+✅ Allowed (MIT)
+log
+Logging facade
+MIT / Apache-2.0
+✅ Allowed (MIT)
+serde
+Serialization
+MIT / Apache-2.0
+✅ Allowed (MIT)
+Note: Any crate that is Apache-2.0 ONLY (e.g., tesseract-rs, paddleocr-rs) is strictly forbidden.
+7. Public API Design
+The API remains ergonomic, using the builder pattern.
+
+use tpt_ocr::{OcrEngine, TractBackend, NativeBackend, Document};
+
+// 1. Build the engine
+let engine = OcrEngine::builder()
+    .with_preprocessor(DefaultPreprocessor::new())
+    .with_detector(DefaultDetector::new(TractBackend::new("detect.onnx")?))
+    .with_recognizer(DefaultRecognizer::new(NativeBackend::new("recognize.bin")?))
+    .with_post_processor(DefaultPostprocessor::new())
+    .build()?;
+
+// 2. Process a single image
+let image = OcrImage::from_file("scan.png")?;
+let document: Document = engine.process(&image)?;
+
+// 3. Iterate through structured results
+for line in document.lines() {
+    println!("[{}] {}", line.confidence, line.text);
+}
+
+8. Phased Implementation Plan
+Phase 1: The Skeleton & Zero-Copy Images (Weeks 1-2)
+Implement OcrImage and OcrImageOwned with zero-copy slicing.
+Define all core traits.
+Implement the DefaultPreprocessor (Grayscale, Sauvola Binarization).
+Milestone: Can load an image, binarize it, and save it, with zero allocations during cropping.
+Phase 2: The Detector & Classical CV (Weeks 3-5)
+Implement the clean-room contour/polygon extraction algorithm to find text blobs.
+Implement the XY-Cut reading order algorithm.
+Milestone: Can take an image, find all text bounding boxes, and sort them in reading order without using neural networks (Classical CV baseline).
+Phase 3: The Inference Backend & Recognition (Weeks 6-9)
+Integrate tract-onnx (under MIT terms) for the TractBackend.
+Implement the CRNN + CTC greedy decoder in pure Rust.
+Export a clean-room or MIT-licensed model (like a distilled TrOCR or custom CRNN) to ONNX.
+Milestone: Can accurately read text from the bounding boxes found in Phase 2.
+Phase 4: The Native Backend & Optimization (Weeks 10-12)
+Implement the NativeBackend (pure Rust SIMD math).
+Quantize the models to INT8.
+Milestone: tpt-ocr runs entirely without std (except for file I/O), achieving edge-deployable performance.
