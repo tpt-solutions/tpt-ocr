@@ -16,3 +16,7 @@ models/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Python caches
+__pycache__/
+*.pyc
