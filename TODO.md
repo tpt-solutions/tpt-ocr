@@ -59,8 +59,8 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 ## Phase 3: Inference backend and recognition (spec weeks 6–9)
 
 - [x] Define `TensorBackend` trait and `Tensor` type
-- [ ] Implement `TractBackend` (`tract-onnx`, MIT license selected) behind `std` feature (not started: needs tract-onnx integration and a test model)
-- [ ] Build synthetic text dataset generator (permissively licensed fonts and corpus) (not started)
+- [ ] Implement `TractBackend` (`tract-onnx`, MIT license selected) behind `std` feature (blocked: tract-onnx pulls in Apache-2.0-only crates `prost`, `prost-derive` and `minijinja` (build dep of tract-linalg), which the locked crate rule forbids. Needs a decision: exception, or a different ONNX route)
+- [ ] Build synthetic text dataset generator (permissively licensed fonts and corpus) (blocked: most font licences, including OFL, are not in the locked data allowlist (MIT, BSD, CC0, public domain). Needs a decision on which fonts to use)
 - [ ] Verify each font and corpus license; record in `DATA_LICENSES.md` (partial: MJSynth and SynthText checked and excluded in spec.txt; fonts and corpora not yet chosen)
 - [ ] Train CRNN recognizer on GPU (blocked: needs GPU training run; dataset first)
 - [ ] Train DB or EAST detector on GPU (own-trained, same data policy) (blocked: needs GPU training run; dataset first)
