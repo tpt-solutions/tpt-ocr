@@ -343,33 +343,12 @@ fn apply(layer: &Layer, x: &Tensor) -> Result<Tensor, OcrError> {
             }
             let oh = (h + 2 * ph - kh) / sh + 1;
             let ow = (w + 2 * pw - kw) / sw + 1;
-            let src = x.data();
-            let mut out = vec![0f32; out_c * oh * ow];
-            for o in 0..*out_c {
-                for oy in 0..oh {
-                    for ox in 0..ow {
-                        let mut acc = bias[o];
-                        for ci in 0..c {
-                            for i in 0..*kh {
-                                let iy = (oy * sh + i) as isize - *ph as isize;
-                                if iy < 0 || iy >= h as isize {
-                                    continue;
-                                }
-                                for j in 0..*kw {
-                                    let ix = (ox * sw + j) as isize - *pw as isize;
-                                    if ix < 0 || ix >= w as isize {
-                                        continue;
-                                    }
-                                    let wv = weight[((o * c + ci) * kh + i) * kw + j];
-                                    let sv = src[(ci * h + iy as usize) * w + ix as usize];
-                                    acc += wv * sv;
-                                }
-                            }
-                        }
-                        out[(o * oh + oy) * ow + ox] = acc;
-                    }
-                }
-            }
+            let out = conv2d(
+                x.data(),
+                ConvShape { in_c: c, h, w, out_c: *out_c, kh: *kh, kw: *kw, sh: *sh, sw: *sw, ph: *ph, pw: *pw },
+                weight,
+                bias,
+            );
             Tensor::new(vec![1, *out_c, oh, ow], out)
         }
         Layer::Relu => apply_elementwise(x, |v| if v > 0.0 { v } else { 0.0 }),
@@ -474,6 +453,80 @@ fn apply(layer: &Layer, x: &Tensor) -> Result<Tensor, OcrError> {
     }
 }
 
+/// Shape of a convolution, for [`conv2d`].
+#[derive(Clone, Copy)]
+struct ConvShape {
+    in_c: usize,
+    h: usize,
+    w: usize,
+    out_c: usize,
+    kh: usize,
+    kw: usize,
+    sh: usize,
+    sw: usize,
+    ph: usize,
+    pw: usize,
+}
+
+/// Zero-padded 2-D convolution. Input is `[in_c, h, w]`, output is `[out_c, oh, ow]`.
+///
+/// For each kernel tap, the output rows and columns whose input position falls
+/// inside the image are found once. The inner loop is then a contiguous
+/// multiply-add over slices, with no per-pixel bounds checks. The compiler can
+/// vectorise it. Results match the direct formula (see the tests).
+fn conv2d(src: &[f32], sh_: ConvShape, weight: &[f32], bias: &[f32]) -> Vec<f32> {
+    let ConvShape { in_c, h, w, out_c, kh, kw, sh, sw, ph, pw } = sh_;
+    let oh = (h + 2 * ph - kh) / sh + 1;
+    let ow = (w + 2 * pw - kw) / sw + 1;
+    let plane = oh * ow;
+    let mut out = vec![0f32; out_c * plane];
+    for o in 0..out_c {
+        out[o * plane..(o + 1) * plane].iter_mut().for_each(|v| *v = bias[o]);
+    }
+    for o in 0..out_c {
+        let out_o = &mut out[o * plane..(o + 1) * plane];
+        for ci in 0..in_c {
+            let in_c_plane = &src[ci * h * w..(ci + 1) * h * w];
+            for i in 0..kh {
+                for j in 0..kw {
+                    let wv = weight[((o * in_c + ci) * kh + i) * kw + j];
+                    if wv == 0.0 {
+                        continue;
+                    }
+                    // Output columns whose input column ox*sw + j - pw lies in [0, w).
+                    let ox_lo = if j >= pw { 0 } else { (pw - j).div_ceil(sw) };
+                    let ox_hi = if w + pw > j { (w + pw - j).div_ceil(sw).min(ow) } else { 0 };
+                    if ox_lo >= ox_hi {
+                        continue;
+                    }
+                    for oy in 0..oh {
+                        let iy = (oy * sh + i) as isize - ph as isize;
+                        if iy < 0 || iy >= h as isize {
+                            continue;
+                        }
+                        let in_row = &in_c_plane[iy as usize * w..(iy as usize + 1) * w];
+                        let out_row = &mut out_o[oy * ow..(oy + 1) * ow];
+                        if sw == 1 {
+                            // Contiguous: input column is ox + j - pw.
+                            let base = ox_lo + j - pw;
+                            let src_cols = &in_row[base..base + (ox_hi - ox_lo)];
+                            for (dst, &v) in out_row[ox_lo..ox_hi].iter_mut().zip(src_cols) {
+                                *dst += wv * v;
+                            }
+                        } else {
+                            for (ox, dst) in out_row.iter_mut().enumerate().take(ox_hi).skip(ox_lo) {
+                                let ix = ox * sw + j - pw;
+                                *dst += wv * in_row[ix];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn apply_elementwise(x: &Tensor, f: impl Fn(f32) -> f32) -> Result<Tensor, OcrError> {
     let data = x.data().iter().map(|&v| f(v)).collect();
     Tensor::new(x.shape().to_vec(), data)
@@ -492,6 +545,63 @@ mod tests {
 
     fn t(shape: &[usize], data: &[f32]) -> Tensor {
         Tensor::new(shape.to_vec(), data.to_vec()).unwrap()
+    }
+
+    /// Direct-formula convolution, used as the reference in tests.
+    fn conv_reference(src: &[f32], s: ConvShape, weight: &[f32], bias: &[f32]) -> Vec<f32> {
+        let oh = (s.h + 2 * s.ph - s.kh) / s.sh + 1;
+        let ow = (s.w + 2 * s.pw - s.kw) / s.sw + 1;
+        let mut out = vec![0f32; s.out_c * oh * ow];
+        for o in 0..s.out_c {
+            for oy in 0..oh {
+                for ox in 0..ow {
+                    let mut acc = bias[o];
+                    for ci in 0..s.in_c {
+                        for i in 0..s.kh {
+                            for j in 0..s.kw {
+                                let iy = (oy * s.sh + i) as isize - s.ph as isize;
+                                let ix = (ox * s.sw + j) as isize - s.pw as isize;
+                                if iy < 0 || ix < 0 || iy >= s.h as isize || ix >= s.w as isize {
+                                    continue;
+                                }
+                                let wv = weight[((o * s.in_c + ci) * s.kh + i) * s.kw + j];
+                                acc += wv * src[(ci * s.h + iy as usize) * s.w + ix as usize];
+                            }
+                        }
+                    }
+                    out[(o * oh + oy) * ow + ox] = acc;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn optimised_conv_matches_reference() {
+        let mut seed = 12345u32;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+        };
+        let cases = [
+            (1usize, 1usize, 3usize, 3usize, 1usize, 1usize, 1usize, 1usize, 9usize, 7usize),
+            (2, 3, 3, 3, 2, 2, 1, 1, 10, 13),
+            (3, 2, 5, 1, 1, 2, 2, 0, 8, 9),
+            (2, 2, 1, 5, 1, 1, 0, 2, 6, 11),
+            (1, 4, 3, 3, 2, 1, 0, 1, 11, 6),
+        ];
+        for (in_c, out_c, kh, kw, sh, sw, ph, pw, h, w) in cases {
+            let s = ConvShape { in_c, h, w, out_c, kh, kw, sh, sw, ph, pw };
+            let src: Vec<f32> = (0..in_c * h * w).map(|_| rnd()).collect();
+            let weight: Vec<f32> = (0..out_c * in_c * kh * kw).map(|_| rnd()).collect();
+            let bias: Vec<f32> = (0..out_c).map(|_| rnd()).collect();
+            let fast = conv2d(&src, s, &weight, &bias);
+            let slow = conv_reference(&src, s, &weight, &bias);
+            assert_eq!(fast.len(), slow.len());
+            for (a, b) in fast.iter().zip(&slow) {
+                assert!((a - b).abs() < 1e-4, "case {:?}: {a} vs {b}", (in_c, out_c, kh, kw, sh, sw, ph, pw));
+            }
+        }
     }
 
     #[test]

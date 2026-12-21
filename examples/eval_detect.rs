@@ -39,7 +39,7 @@ fn parse_boxes(s: &str) -> Vec<Rect> {
         .collect()
 }
 
-fn run<D: Detector>(det: &D, dir: &PathBuf, labels: &str, limit: usize) -> Result<(), String> {
+fn run<D: Detector>(det: &D, dir: &std::path::Path, labels: &str, limit: usize) -> Result<(), String> {
     let (mut tp, mut fp, mut fn_) = (0usize, 0usize, 0usize);
     let mut pages = 0usize;
     let mut elapsed = 0f64;
