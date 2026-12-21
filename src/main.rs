@@ -15,8 +15,8 @@ use tpt_ocr::native::NativeBackend;
 use tpt_ocr::recognize::CrnnRecognizer;
 use tpt_ocr::{ClassicalDetector, DefaultPostprocessor, DefaultPreprocessor, OcrEngine, OcrImageOwned};
 
-const DEFAULT_CHARSET: &str =
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?'\"-()/&@#$%*+=";
+/// Printable ASCII, 0x20 to 0x7E in code order. Class k maps to the k-th character (1-based).
+const DEFAULT_CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
 struct Options {
     image: String,

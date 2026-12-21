@@ -1,0 +1,253 @@
+// Copyright (c) 2026 TPT Solutions
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Synthetic text-line generator for recogniser training.
+//!
+//! Everything here is original: the glyphs in [`font`], the word list below
+//! (ordinary English words written for this project), and the rendering code.
+//! No third-party fonts, images or corpora are used.
+//!
+//! Lines are rendered at a fixed height of [`LINE_HEIGHT`] pixels, matching
+//! the recogniser's input height.
+
+pub mod font;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::image::OcrImageOwned;
+use crate::preprocess::rotate_deg;
+use font::{GLYPH_H, GLYPH_W};
+
+/// Height of rendered lines, in pixels.
+pub const LINE_HEIGHT: usize = 32;
+/// Integer scale of the 5x7 glyphs in rendered lines.
+pub const GLYPH_SCALE: usize = 4;
+
+/// Small deterministic generator (xorshift64*). Same seed, same output.
+#[derive(Debug, Clone)]
+pub struct Rng(u64);
+
+impl Rng {
+    /// Creates a generator. Seed 0 is remapped so the state is never zero.
+    pub fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    /// Next 64 random bits.
+    pub fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// Uniform integer in `[0, n)`. Returns 0 when `n` is 0.
+    pub fn below(&mut self, n: usize) -> usize {
+        if n == 0 {
+            0
+        } else {
+            (self.next_u64() % n as u64) as usize
+        }
+    }
+
+    /// Uniform integer in `[lo, hi]` (inclusive).
+    pub fn range(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + self.below((hi - lo + 1).max(1) as usize) as i32
+    }
+
+    /// Uniform float in `[0, 1)`.
+    pub fn unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Words used to build training text. Common English words, written for this project.
+pub const WORDS: &[&str] = &[
+    "the", "of", "and", "to", "in", "is", "you", "that", "it", "he", "was", "for", "on", "are",
+    "as", "with", "his", "they", "at", "be", "this", "have", "from", "or", "one", "had", "by",
+    "word", "but", "not", "what", "all", "were", "we", "when", "your", "can", "said", "there",
+    "use", "an", "each", "which", "she", "do", "how", "their", "if", "will", "up", "other",
+    "about", "out", "many", "then", "them", "these", "so", "some", "her", "would", "make",
+    "like", "him", "into", "time", "has", "look", "two", "more", "write", "go", "see", "number",
+    "no", "way", "could", "people", "my", "than", "first", "water", "been", "call", "who", "oil",
+    "its", "now", "find", "long", "down", "day", "did", "get", "come", "made", "may", "part",
+    "over", "new", "sound", "take", "only", "little", "work", "know", "place", "year", "live",
+    "me", "back", "give", "most", "very", "after", "thing", "our", "just", "name", "good",
+    "sentence", "man", "think", "say", "great", "where", "help", "through", "much", "before",
+    "line", "right", "too", "mean", "old", "any", "same", "tell", "boy", "follow", "came",
+    "want", "show", "also", "around", "form", "three", "small", "set", "put", "end", "does",
+    "another", "well", "large", "must", "big", "even", "such", "because", "turn", "here",
+    "why", "ask", "went", "men", "read", "need", "land", "different", "home", "us", "move",
+    "try", "kind", "hand", "picture", "again", "change", "off", "play", "spell", "air",
+    "quick", "brown", "fox", "jumps", "lazy", "dog", "invoice", "total", "receipt", "date",
+    "address", "street", "city", "country", "scan", "page", "document", "table", "column",
+    "report", "summary", "amount", "payment", "account", "balance", "customer", "order",
+];
+
+/// Characters used in random non-word tokens.
+const TOKEN_CHARS: &[u8] =
+    b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?'\"-()/&@#$%*+=";
+
+/// Builds a random line of text: mostly words, some numbers, some mixed tokens.
+pub fn sample_text(rng: &mut Rng) -> String {
+    let parts = 1 + rng.below(3);
+    let mut out = String::new();
+    for i in 0..parts {
+        if i > 0 {
+            out.push(' ');
+        }
+        let kind = rng.below(100);
+        if kind < 70 {
+            out.push_str(WORDS[rng.below(WORDS.len())]);
+        } else if kind < 85 {
+            let len = 1 + rng.below(6);
+            for _ in 0..len {
+                out.push((b'0' + rng.below(10) as u8) as char);
+            }
+        } else {
+            let len = 2 + rng.below(5);
+            for _ in 0..len {
+                out.push(TOKEN_CHARS[rng.below(TOKEN_CHARS.len())] as char);
+            }
+        }
+    }
+    out
+}
+
+/// Renders `text` as a grey line image of height [`LINE_HEIGHT`].
+///
+/// Dark ink on a light, slightly uneven background. The line is randomly
+/// skewed by up to ±3 degrees, with noise and a random inter-glyph gap.
+/// Returns `None` if the text has no characters the font covers, or the
+/// result would be empty.
+pub fn render_line(text: &str, rng: &mut Rng) -> Option<OcrImageOwned> {
+    // 1. Ink mask at glyph resolution, 0 = paper, 255 = ink, arranged on a
+    //    canvas of 7 glyph rows. The text is scaled up afterwards.
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let gap = 1 + rng.below(2); // cells between glyphs
+    let cells_w = chars.len() * (GLYPH_W + gap) - gap;
+    let mut cells = alloc::vec![false; cells_w * GLYPH_H];
+    let mut x0 = 0usize;
+    for &c in &chars {
+        if let Some(rows) = font::glyph(c) {
+            for (y, row) in rows.iter().enumerate() {
+                for (x, b) in row.bytes().enumerate() {
+                    if b == b'#' {
+                        cells[y * cells_w + x0 + x] = true;
+                    }
+                }
+            }
+        }
+        x0 += GLYPH_W + gap;
+    }
+
+    // 2. Scale the cells, then centre them vertically in the line height.
+    let scaled_w = cells_w * GLYPH_SCALE;
+    let scaled_h = GLYPH_H * GLYPH_SCALE;
+    let pad_x = 6 + rng.below(12);
+    let canvas_w = scaled_w + 2 * pad_x;
+    let pad_y = (LINE_HEIGHT - scaled_h) / 2;
+
+    // Mask follows the binarised convention: ink 0, paper 255. This lets
+    // rotate_deg fill exposed corners with paper.
+    let mut mask = alloc::vec![255u8; canvas_w * LINE_HEIGHT];
+    for y in 0..scaled_h {
+        for x in 0..scaled_w {
+            if cells[(y / GLYPH_SCALE) * cells_w + x / GLYPH_SCALE] {
+                mask[(pad_y + y) * canvas_w + pad_x + x] = 0;
+            }
+        }
+    }
+    let mask_img = OcrImageOwned::new(mask, canvas_w, LINE_HEIGHT, 1).ok()?;
+
+    // 3. Skew. Rotation is about the centre and keeps the canvas size.
+    let angle = rng.unit() * 6.0 - 3.0;
+    let skewed = rotate_deg(&mask_img.view(), angle);
+
+    // 4. Grey levels: uneven paper brightness, dark ink, mild noise.
+    let ink_level = rng.range(0, 90);
+    let paper_top = rng.range(190, 250);
+    let slope = rng.range(0, 40);
+    let noise_amp = rng.range(0, 14);
+    let mut out = Vec::with_capacity(canvas_w * LINE_HEIGHT);
+    let src = skewed.as_bytes();
+    for y in 0..LINE_HEIGHT {
+        for x in 0..canvas_w {
+            let base = if src[y * canvas_w + x] == 0 {
+                ink_level
+            } else {
+                paper_top - slope * x as i32 / canvas_w as i32
+            };
+            let noise = if noise_amp > 0 { rng.range(-noise_amp, noise_amp) } else { 0 };
+            out.push((base + noise).clamp(0, 255) as u8);
+        }
+    }
+    OcrImageOwned::new(out, canvas_w, LINE_HEIGHT, 1).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rng_is_deterministic() {
+        let mut a = Rng::new(42);
+        let mut b = Rng::new(42);
+        for _ in 0..100 {
+            assert_eq!(a.next_u64(), b.next_u64());
+        }
+        assert_ne!(Rng::new(1).next_u64(), Rng::new(2).next_u64());
+    }
+
+    #[test]
+    fn rng_ranges_hold() {
+        let mut r = Rng::new(7);
+        for _ in 0..1000 {
+            let v = r.range(-3, 3);
+            assert!((-3..=3).contains(&v));
+            let u = r.unit();
+            assert!((0.0..1.0).contains(&u));
+        }
+    }
+
+    #[test]
+    fn sample_text_uses_supported_characters() {
+        let mut r = Rng::new(3);
+        for _ in 0..200 {
+            let s = sample_text(&mut r);
+            assert!(!s.is_empty());
+            assert!(s.chars().all(|c| font::glyph(c).is_some()), "unsupported char in {s:?}");
+        }
+    }
+
+    #[test]
+    fn rendered_line_has_fixed_height_and_ink() {
+        let mut r = Rng::new(11);
+        let img = render_line("Hello 2026", &mut r).unwrap();
+        assert_eq!(img.height(), LINE_HEIGHT);
+        assert_eq!(img.channels(), 1);
+        assert!(img.width() > 10 * GLYPH_SCALE);
+        // The ink must be darker than the paper somewhere.
+        let min = img.as_bytes().iter().copied().min().unwrap();
+        let max = img.as_bytes().iter().copied().max().unwrap();
+        assert!(max as i32 - min as i32 > 100, "min {min} max {max}");
+    }
+
+    #[test]
+    fn rendering_is_deterministic_per_seed() {
+        let a = render_line("abc", &mut Rng::new(5)).unwrap();
+        let b = render_line("abc", &mut Rng::new(5)).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn empty_text_renders_nothing() {
+        assert!(render_line("", &mut Rng::new(1)).is_none());
+    }
+}

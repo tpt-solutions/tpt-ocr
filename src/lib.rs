@@ -21,6 +21,7 @@ pub mod native;
 pub mod postprocess;
 pub mod preprocess;
 pub mod recognize;
+pub mod synth;
 pub mod tensor;
 pub mod traits;
 pub mod types;

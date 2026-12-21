@@ -30,3 +30,7 @@ required-features = ["std"]
 [[example]]
 name = "binarize"
 required-features = ["std"]
+
+[[example]]
+name = "gen_dataset"
+required-features = ["std"]
