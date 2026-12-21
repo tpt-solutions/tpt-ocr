@@ -59,12 +59,12 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 ## Phase 3: Inference backend and recognition (spec weeks 6–9)
 
 - [x] Define `TensorBackend` trait and `Tensor` type
-- [ ] Implement `TractBackend` (`tract-onnx`, MIT license selected) behind `std` feature (blocked: tract-onnx pulls in Apache-2.0-only crates `prost`, `prost-derive` and `minijinja` (build dep of tract-linalg), which the locked crate rule forbids. Needs a decision: exception, or a different ONNX route)
+- [ ] ~~Implement `TractBackend` (`tract-onnx`)~~ dropped: tract-onnx pulls in Apache-2.0-only crates (`prost`, `minijinja`), which the crate rule bans. `NativeBackend` replaces it.
 - [ ] Build synthetic text dataset generator (permissively licensed fonts and corpus) (blocked: most font licences, including OFL, are not in the locked data allowlist (MIT, BSD, CC0, public domain). Needs a decision on which fonts to use)
 - [ ] Verify each font and corpus license; record in `DATA_LICENSES.md` (partial: MJSynth and SynthText checked and excluded in spec.txt; fonts and corpora not yet chosen)
 - [ ] Train CRNN recognizer on GPU (blocked: needs GPU training run; dataset first)
 - [ ] Train DB or EAST detector on GPU (own-trained, same data policy) (blocked: needs GPU training run; dataset first)
-- [ ] Export both models to ONNX (blocked: needs trained models)
+- [ ] Export both models to ONNX (dropped with TractBackend). Models export to the `TPTM` format via `native::encode_model` instead (blocked: needs trained models)
 - [x] Implement pure-Rust greedy CTC decoder
 - [ ] Implement `DefaultRecognizer` and `DefaultDetector` (partial: generic `CrnnRecognizer<B>` exists; no default model or neural detector yet)
 - [x] Implement `DefaultPostprocessor` (unicode-normalization, confidence)
@@ -74,11 +74,11 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 ## Phase 4: Native backend and optimization (spec weeks 10–12)
 
-- [ ] Implement `NativeBackend` (pure-Rust, `no_std` + alloc, SIMD matrix ops) (not started)
+- [x] Implement `NativeBackend` (pure-Rust, `no_std` + alloc). Plain loops, no SIMD yet. Uses the `TPTM` model format
 - [ ] Quantize CRNN and detector to INT8 (blocked: needs trained models)
 - [x] Verify `no_std` build for the core (excluding file I/O)
-- [ ] Benchmark NativeBackend vs TractBackend (speed, memory) (blocked: needs NativeBackend)
-- [ ] CLI binary: `tpt-ocr scan.png` outputs text (blocked: needs a recognizer model to output text)
+- [ ] Benchmark NativeBackend (speed, memory) (blocked: needs a real CRNN model to benchmark)
+- [x] CLI binary: `tpt-ocr scan.png --model m.tptm` outputs text (wiring tested with a hand-built model; real output needs a trained model)
 - [ ] **Milestone:** runs without std (except file I/O), edge-deployable performance (blocked: needs NativeBackend and models)
 
 ## Ongoing

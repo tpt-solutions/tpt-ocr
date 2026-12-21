@@ -22,6 +22,11 @@ unicode-normalization = { version = "0.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
 
+[[bin]]
+name = "tpt-ocr"
+path = "src/main.rs"
+required-features = ["std"]
+
 [[example]]
 name = "binarize"
 required-features = ["std"]

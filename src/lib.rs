@@ -17,6 +17,7 @@ pub mod engine;
 pub mod error;
 pub mod image;
 pub mod layout;
+pub mod native;
 pub mod postprocess;
 pub mod preprocess;
 pub mod recognize;
