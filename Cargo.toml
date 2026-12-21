@@ -1,0 +1,27 @@
+[package]
+name = "tpt-ocr"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Modular, pure-Rust OCR engine with a no_std + alloc core"
+authors = ["TPT Solutions"]
+readme = "README.md"
+publish = false
+
+[features]
+default = []
+# Enables file I/O and the `image` crate (PNG/JPEG), and the std-only backends.
+std = ["dep:image"]
+# Enables serde derives on the output types.
+serde = ["dep:serde"]
+
+[dependencies]
+libm = "0.2"
+log = { version = "0.4", default-features = false }
+unicode-normalization = { version = "0.1", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+
+[[example]]
+name = "binarize"
+required-features = ["std"]

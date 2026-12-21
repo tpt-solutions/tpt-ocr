@@ -1,0 +1,40 @@
+# cargo-deny policy for tpt-ocr. Run: cargo deny check
+#
+# Project rule (TODO.md, spec.txt section 2): every crate must be MIT,
+# dual MIT/Apache-2.0, or another permissive licence. Apache-2.0-only crates
+# are forbidden. Plain "Apache-2.0" is therefore absent from the allow-list.
+# An expression such as "MIT OR Apache-2.0" passes because its MIT branch is
+# allowed.
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "0BSD",
+    "Unicode-3.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    # OpenSSL and C++ ONNX Runtime wrappers pull in C build scripts and
+    # non-permissive licences. The spec excludes them.
+    { crate = "ort", reason = "wraps C++ ONNX Runtime; spec selects tract-onnx" },
+    { crate = "openssl", reason = "C dependency; not needed by the core" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

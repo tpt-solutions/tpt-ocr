@@ -49,6 +49,17 @@ pub struct OcrImage<'a> {
     channels: u8,
 }
 
+/// An owned, packed image buffer (stride == width * channels).
+/// Its `view()` method returns a borrowed OcrImage over the same bytes.
+pub struct OcrImageOwned {
+    data: Vec<u8>,
+    width: usize,
+    height: usize,
+    channels: u8,
+}
+
+Cropping is `OcrImage::sub_image(x, y, w, h)`. It returns a new OcrImage that borrows the parent buffer, so no allocation happens. OcrImage::from_file is replaced by OcrImageOwned::from_file (std only), because a loaded image has to own its pixels.
+
 4.2. Stage 1: Preprocessor
 Handles classical computer vision tasks.
 Algorithms: Fast grayscale conversion, Sauvola adaptive thresholding (implemented clean-room from the 1995 paper), and projection-profile deskewing.
@@ -66,7 +77,7 @@ pub trait Detector {
 4.4. Stage 3: Recognizer (Transcription)
 Takes the cropped TextRegions and converts them to strings.
 Clean-Room Architecture: We use a CRNN (Convolutional Recurrent Neural Network) with CTC (Connectionist Temporal Classification) decoding. The CRNN architecture (Shi et al., 2015) is academic and free to implement clean-room.
-Model Weights: We will train our own lightweight CRNN from scratch using open, MIT/CC0 datasets (like MJSynth or SynthText), or use TrOCR (Microsoft, MIT licensed) if a transformer-based approach is preferred.
+Model Weights: We will train our own lightweight CRNN from scratch. Training data must be MIT, BSD, CC0, or public domain. MJSynth is excluded, since its terms restrict use to non-commercial research. SynthText is excluded, since its terms (Oxford VGG) restrict use to non-commercial research and educational purposes. The training set will be generated locally from permissively licensed fonts and corpora, with licences recorded in DATA_LICENSES.md. TrOCR (Microsoft, MIT licensed) remains an option if a transformer-based approach is preferred.
 CTC Decoding: A pure-Rust, highly-optimized greedy CTC decoder.
 4.5. Stage 4: Post-Processor
 Structures the raw (Polygon, String) pairs into a readable document.
@@ -83,6 +94,19 @@ pub trait TensorBackend {
 Initial Implementations (Strictly MIT/Dual-MIT):
 TractBackend: Wraps the tract crate (Dual MIT/Apache-2.0, we select MIT). tract is a pure-Rust ONNX inference engine. This is preferred over ort (which wraps the C++ ONNX Runtime) because it keeps the dependency tree purely Rust and strictly MIT-compliant without C++ build-script headaches.
 NativeBackend: A pure-Rust, no_std-compatible inference engine. Uses hand-written, SIMD-optimized matrix multiplications. Used for WASM, embedded, and edge devices.
+5.1. Feature Split (`std`)
+The default build is `no_std + alloc`. It contains:
+- OcrImage, OcrImageOwned (the buffer type), all four stage traits, and DefaultPreprocessor, ClassicalDetector, DefaultPostprocessor.
+- The CTC decoder, the Tensor type, the TensorBackend trait, and CrnnRecognizer (generic over the backend).
+- Math uses libm, not f32/f64 methods from std.
+
+The `std` feature adds:
+- OcrImageOwned::from_file and save_png (requires the `image` crate for PNG and JPEG).
+- OcrError::Io.
+- TractBackend (planned; Phase 3).
+
+The `serde` feature derives Serialize and Deserialize for Point, Rect, TextRegion, Line, and Document.
+
 6. Dependency Audit (v0.2)
 To guarantee compliance, the initial Cargo.toml will strictly limit dependencies to:
 
@@ -91,7 +115,7 @@ Purpose
 License
 Status
 image
-Image decoding (PNG/JPEG)
+Image decoding (PNG/JPEG). Optional, behind the `std` feature (default-features = false)
 MIT / Apache-2.0
 ✅ Allowed (MIT)
 tract-onnx
@@ -99,15 +123,19 @@ ONNX model inference
 MIT / Apache-2.0
 ✅ Allowed (MIT)
 unicode-normalization
-Text cleanup
+Text cleanup (default-features = false, for no_std)
 MIT / Apache-2.0
 ✅ Allowed (MIT)
 log
-Logging facade
+Logging facade (default-features = false, for no_std)
 MIT / Apache-2.0
 ✅ Allowed (MIT)
 serde
-Serialization
+Serialization. Optional, behind the `serde` feature (default-features = false, features = derive, alloc)
+MIT / Apache-2.0
+✅ Allowed (MIT)
+libm
+Float math (sin, cos, sqrt, exp, round) for no_std builds
 MIT / Apache-2.0
 ✅ Allowed (MIT)
 Note: Any crate that is Apache-2.0 ONLY (e.g., tesseract-rs, paddleocr-rs) is strictly forbidden.
@@ -125,8 +153,8 @@ let engine = OcrEngine::builder()
     .build()?;
 
 // 2. Process a single image
-let image = OcrImage::from_file("scan.png")?;
-let document: Document = engine.process(&image)?;
+let image = OcrImageOwned::from_file("scan.png")?;
+let document: Document = engine.process(&image.view())?;
 
 // 3. Iterate through structured results
 for line in document.lines() {
