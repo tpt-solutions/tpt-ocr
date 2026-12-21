@@ -8,6 +8,7 @@
 //! border, simplifies it, and reports its bounding box.
 
 pub mod contour;
+pub mod neural;
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -18,6 +19,7 @@ use crate::traits::Detector;
 use crate::types::{Point, Rect, TextRegion};
 
 pub use contour::{find_contours, Contour};
+pub use neural::DefaultDetector;
 
 /// Classical text-blob detector. Implements [`Detector`].
 ///
@@ -65,24 +67,39 @@ impl Detector for ClassicalDetector {
         close_rows(&mut mask, w, h, self.horizontal_gap);
         close_cols(&mut mask, w, h, self.vertical_gap);
 
-        let mut regions = Vec::new();
-        for c in find_contours(w, h, &mask) {
-            if c.is_hole || c.points.is_empty() {
-                continue;
-            }
-            let bbox = bounding_box(&c.points);
-            if bbox.width < self.min_width || bbox.height < self.min_height {
-                continue;
-            }
-            let pts: Vec<(f64, f64)> = c.points.iter().map(|&(x, y)| (x as f64, y as f64)).collect();
-            let polygon = rdp_simplify(&pts, self.simplify_epsilon)
-                .into_iter()
-                .map(|(x, y)| Point { x: x as usize, y: y as usize })
-                .collect();
-            regions.push(TextRegion { polygon, bbox });
-        }
-        Ok(regions)
+        Ok(regions_from_mask(&mask, w, h, self.min_width, self.min_height, self.simplify_epsilon))
     }
+}
+
+/// Turns a binary mask (non-zero is text) into text regions.
+///
+/// Each outer border gives one region, with its bounding box and a simplified
+/// polygon. Regions smaller than `min_width` x `min_height` are dropped.
+pub fn regions_from_mask(
+    mask: &[u8],
+    width: usize,
+    height: usize,
+    min_width: usize,
+    min_height: usize,
+    simplify_epsilon: f64,
+) -> Vec<TextRegion> {
+    let mut regions = Vec::new();
+    for c in find_contours(width, height, mask) {
+        if c.is_hole || c.points.is_empty() {
+            continue;
+        }
+        let bbox = bounding_box(&c.points);
+        if bbox.width < min_width || bbox.height < min_height {
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = c.points.iter().map(|&(x, y)| (x as f64, y as f64)).collect();
+        let polygon = rdp_simplify(&pts, simplify_epsilon)
+            .into_iter()
+            .map(|(x, y)| Point { x: x as usize, y: y as usize })
+            .collect();
+        regions.push(TextRegion { polygon, bbox });
+    }
+    regions
 }
 
 fn bounding_box(points: &[(usize, usize)]) -> Rect {

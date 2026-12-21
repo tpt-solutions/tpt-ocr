@@ -124,6 +124,15 @@ pub fn sample_text(rng: &mut Rng) -> String {
 /// Returns `None` if the text has no characters the font covers, or the
 /// result would be empty.
 pub fn render_line(text: &str, rng: &mut Rng) -> Option<OcrImageOwned> {
+    render_line_at(text, GLYPH_SCALE, LINE_HEIGHT, rng)
+}
+
+/// Like [`render_line`], with glyph scale `scale` (pixels per cell) and a line
+/// of height `height` (at least `GLYPH_H * scale`).
+pub fn render_line_at(text: &str, scale: usize, height: usize, rng: &mut Rng) -> Option<OcrImageOwned> {
+    if scale == 0 || height < GLYPH_H * scale {
+        return None;
+    }
     // 1. Ink mask at glyph resolution, 0 = paper, 255 = ink, arranged on a
     //    canvas of 7 glyph rows. The text is scaled up afterwards.
     let chars: Vec<char> = text.chars().collect();
@@ -148,23 +157,23 @@ pub fn render_line(text: &str, rng: &mut Rng) -> Option<OcrImageOwned> {
     }
 
     // 2. Scale the cells, then centre them vertically in the line height.
-    let scaled_w = cells_w * GLYPH_SCALE;
-    let scaled_h = GLYPH_H * GLYPH_SCALE;
+    let scaled_w = cells_w * scale;
+    let scaled_h = GLYPH_H * scale;
     let pad_x = 6 + rng.below(12);
     let canvas_w = scaled_w + 2 * pad_x;
-    let pad_y = (LINE_HEIGHT - scaled_h) / 2;
+    let pad_y = (height - scaled_h) / 2;
 
     // Mask follows the binarised convention: ink 0, paper 255. This lets
     // rotate_deg fill exposed corners with paper.
-    let mut mask = alloc::vec![255u8; canvas_w * LINE_HEIGHT];
+    let mut mask = alloc::vec![255u8; canvas_w * height];
     for y in 0..scaled_h {
         for x in 0..scaled_w {
-            if cells[(y / GLYPH_SCALE) * cells_w + x / GLYPH_SCALE] {
+            if cells[(y / scale) * cells_w + x / scale] {
                 mask[(pad_y + y) * canvas_w + pad_x + x] = 0;
             }
         }
     }
-    let mask_img = OcrImageOwned::new(mask, canvas_w, LINE_HEIGHT, 1).ok()?;
+    let mask_img = OcrImageOwned::new(mask, canvas_w, height, 1).ok()?;
 
     // 3. Skew. Rotation is about the centre and keeps the canvas size.
     let angle = rng.unit() * 6.0 - 3.0;
@@ -175,9 +184,9 @@ pub fn render_line(text: &str, rng: &mut Rng) -> Option<OcrImageOwned> {
     let paper_top = rng.range(190, 250);
     let slope = rng.range(0, 40);
     let noise_amp = rng.range(0, 14);
-    let mut out = Vec::with_capacity(canvas_w * LINE_HEIGHT);
+    let mut out = Vec::with_capacity(canvas_w * height);
     let src = skewed.as_bytes();
-    for y in 0..LINE_HEIGHT {
+    for y in 0..height {
         for x in 0..canvas_w {
             let base = if src[y * canvas_w + x] == 0 {
                 ink_level
@@ -188,7 +197,70 @@ pub fn render_line(text: &str, rng: &mut Rng) -> Option<OcrImageOwned> {
             out.push((base + noise).clamp(0, 255) as u8);
         }
     }
-    OcrImageOwned::new(out, canvas_w, LINE_HEIGHT, 1).ok()
+    OcrImageOwned::new(out, canvas_w, height, 1).ok()
+}
+
+/// Ground truth for a generated page: the bounding box of each line's ink.
+pub type PageBoxes = Vec<crate::types::Rect>;
+
+/// Renders a `w` x `h` page of random text lines at random scales, with at
+/// least `GAP` pixels between lines. Returns the grey page (ink dark, paper
+/// light) and the ink bounding box of each line.
+pub fn render_page(w: usize, h: usize, rng: &mut Rng) -> (OcrImageOwned, PageBoxes) {
+    const GAP: usize = 8;
+    let mut page = alloc::vec![0u8; w * h];
+    for (i, px) in page.iter_mut().enumerate() {
+        // Paper with a gentle left-to-right gradient.
+        let x = i % w;
+        *px = (225 + (x * 20 / w.max(1))) as u8;
+    }
+    let mut boxes: PageBoxes = Vec::new();
+    let target = 1 + rng.below(6);
+    let mut attempts = 0;
+    while boxes.len() < target && attempts < 60 {
+        attempts += 1;
+        let text = sample_text(rng);
+        let scale = 2 + rng.below(3);
+        let height = GLYPH_H * scale + 4;
+        let Some(line) = render_line_at(&text, scale, height, rng) else { continue };
+        let (lw, lh) = (line.width(), line.height());
+        if lw > w || lh > h {
+            continue;
+        }
+        let x0 = rng.below(w - lw + 1);
+        let y0 = rng.below(h - lh + 1);
+        // Reject positions that come within GAP of an existing line.
+        let clash = boxes.iter().any(|b: &crate::types::Rect| {
+            x0 < b.right() + GAP
+                && b.x < x0 + lw + GAP
+                && y0 < b.bottom() + GAP
+                && b.y < y0 + lh + GAP
+        });
+        if clash {
+            continue;
+        }
+        // Copy the line into the page, and measure its ink.
+        let (mut ix0, mut iy0, mut ix1, mut iy1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+        let src = line.as_bytes();
+        for y in 0..lh {
+            for x in 0..lw {
+                let v = src[y * lw + x];
+                page[(y0 + y) * w + x0 + x] = v;
+                if v < 128 {
+                    ix0 = ix0.min(x);
+                    iy0 = iy0.min(y);
+                    ix1 = ix1.max(x);
+                    iy1 = iy1.max(y);
+                }
+            }
+        }
+        if ix0 == usize::MAX {
+            continue;
+        }
+        boxes.push(crate::types::Rect::new(x0 + ix0, y0 + iy0, ix1 - ix0 + 1, iy1 - iy0 + 1));
+    }
+    let img = OcrImageOwned::new(page, w, h, 1).expect("page buffer matches its size");
+    (img, boxes)
 }
 
 #[cfg(test)]
@@ -244,6 +316,23 @@ mod tests {
         let a = render_line("abc", &mut Rng::new(5)).unwrap();
         let b = render_line("abc", &mut Rng::new(5)).unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn page_boxes_lie_inside_and_do_not_overlap() {
+        let mut r = Rng::new(9);
+        for _ in 0..20 {
+            let (img, boxes) = render_page(320, 320, &mut r);
+            assert_eq!((img.width(), img.height()), (320, 320));
+            for (i, a) in boxes.iter().enumerate() {
+                assert!(a.right() <= 320 && a.bottom() <= 320);
+                for b in &boxes[i + 1..] {
+                    let apart = a.right() + 8 <= b.x || b.right() + 8 <= a.x
+                        || a.bottom() + 8 <= b.y || b.bottom() + 8 <= a.y;
+                    assert!(apart, "{a:?} and {b:?} too close");
+                }
+            }
+        }
     }
 
     #[test]

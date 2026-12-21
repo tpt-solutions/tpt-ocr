@@ -26,7 +26,7 @@ pub mod tensor;
 pub mod traits;
 pub mod types;
 
-pub use crate::detect::ClassicalDetector;
+pub use crate::detect::{ClassicalDetector, DefaultDetector};
 pub use crate::engine::{OcrEngine, OcrEngineBuilder};
 pub use crate::error::OcrError;
 pub use crate::image::{OcrImage, OcrImageOwned};

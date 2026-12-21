@@ -18,9 +18,14 @@ at export time and takes input in [0, 1].
 """
 
 import struct
+import sys
+import os
 
 import torch
 import torch.nn as nn
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from tptm_weights import header, weight_bytes, f32_bytes  # noqa: E402
 
 MAGIC = b"TPTM"
 VERSION = 1
@@ -50,8 +55,8 @@ class CRNN(nn.Module):
         return self.fc(x)
 
 
-def export_tptm(model: CRNN, path: str) -> None:
-    """Writes the model in the TPTM v1 format (see src/native.rs)."""
+def export_tptm(model: CRNN, path: str, int8: bool = False) -> None:
+    """Writes the model as TPTM: version 1 (f32), or version 2 with INT8 weights (see src/native.rs)."""
     layers = []
 
     def conv(c: nn.Conv2d, relu: bool = True):
@@ -59,9 +64,7 @@ def export_tptm(model: CRNN, path: str) -> None:
         sh, sw = c.stride
         ph, pw = c.padding
         head = struct.pack("<B8I", 1, in_c, out_c, kh, kw, sh, sw, ph, pw)
-        layers.append(head
-                      + c.weight.detach().cpu().contiguous().numpy().astype("<f4").tobytes()
-                      + c.bias.detach().cpu().contiguous().numpy().astype("<f4").tobytes())
+        layers.append(head + weight_bytes(c.weight, int8) + f32_bytes(c.bias))
         if relu:
             layers.append(b"\x02")
 
@@ -79,11 +82,9 @@ def export_tptm(model: CRNN, path: str) -> None:
     layers.append(b"\x05")  # ToSequence
     fc = model.fc
     out_f, in_f = fc.weight.shape
-    layers.append(struct.pack("<B2I", 6, in_f, out_f)
-                  + fc.weight.detach().cpu().contiguous().numpy().astype("<f4").tobytes()
-                  + fc.bias.detach().cpu().contiguous().numpy().astype("<f4").tobytes())
+    layers.append(struct.pack("<B2I", 6, in_f, out_f) + weight_bytes(fc.weight, int8) + f32_bytes(fc.bias))
 
     with open(path, "wb") as f:
-        f.write(MAGIC + struct.pack("<II", VERSION, len(layers)))
+        f.write(header(2 if int8 else 1, len(layers)))
         for blob in layers:
             f.write(blob)

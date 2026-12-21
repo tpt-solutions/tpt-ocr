@@ -46,6 +46,7 @@ fn main() -> Result<(), String> {
 
     let labels = fs::read_to_string(dir.join("labels.tsv")).map_err(|e| e.to_string())?;
     let (mut errors, mut chars, mut exact, mut n) = (0usize, 0usize, 0usize, 0usize);
+    let mut recognise_secs = 0f64;
     for line in labels.lines().take(limit) {
         let Some((name, text)) = line.split_once('\t') else { continue };
         let img = OcrImageOwned::from_file(dir.join("images").join(name)).map_err(|e| e.to_string())?;
@@ -53,21 +54,26 @@ fn main() -> Result<(), String> {
             polygon: Vec::new(),
             bbox: Rect::new(0, 0, img.width(), img.height()),
         };
+        let t0 = std::time::Instant::now();
         let hyp = rec
             .recognize(&img.view(), &[region])
             .map_err(|e| e.to_string())?
             .first()
             .map(|l| l.text.clone())
             .unwrap_or_default();
+        recognise_secs += t0.elapsed().as_secs_f64();
         errors += edit_distance(&hyp, text);
         chars += text.chars().count();
         exact += usize::from(hyp == text);
         n += 1;
     }
+    let model_bytes = fs::metadata(&args[1]).map(|m| m.len()).unwrap_or(0);
     println!(
-        "lines {n}  CER {:.4}  exact {:.4}",
+        "lines {n}  CER {:.4}  exact {:.4}  {:.2} ms/line  model {} bytes",
         errors as f64 / chars.max(1) as f64,
-        exact as f64 / n.max(1) as f64
+        exact as f64 / n.max(1) as f64,
+        1000.0 * recognise_secs / n.max(1) as f64,
+        model_bytes
     );
     Ok(())
 }

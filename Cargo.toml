@@ -34,3 +34,11 @@ required-features = ["std"]
 [[example]]
 name = "gen_dataset"
 required-features = ["std"]
+
+[[example]]
+name = "gen_pages"
+required-features = ["std"]
+
+[[example]]
+name = "eval_detect"
+required-features = ["std"]

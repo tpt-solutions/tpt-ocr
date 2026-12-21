@@ -11,9 +11,15 @@
 //! Models use the `TPTM` binary format (version 1), all little-endian:
 //!
 //! ```text
-//! magic "TPTM" | u32 version (1) | u32 layer count
-//! per layer: u8 tag, u32 parameters..., f32 weights...
+//! magic "TPTM" | u32 version | u32 layer count
+//! per layer: u8 tag, u32 parameters..., weights...
 //! ```
+//!
+//! Version 1 stores every weight as f32. Version 2 (see [`encode_model_int8`])
+//! stores each weight tensor as a dtype byte, `0` for f32 or `1` for INT8. An
+//! INT8 tensor is an f32 scale followed by one signed byte per weight, and each
+//! weight is `q * scale`. Biases are always f32. Weights are dequantised at
+//! load, so compute is still f32. Only storage is quantised.
 //!
 //! | tag | layer | parameters | weights |
 //! |---|---|---|---|
@@ -23,8 +29,10 @@
 //! | 4 | MeanOverHeight | none | none |
 //! | 5 | ToSequence | none | none |
 //! | 6 | Linear | in, out | `out*in` (row-major), then `out` bias |
+//! | 7 | Upsample2x | none | none |
+//! | 8 | Sigmoid | none | none |
 //!
-//! Shapes: Conv2d, Relu and MaxPool2d take `[1, C, H, W]`. MeanOverHeight takes
+//! Shapes: Conv2d, Relu, MaxPool2d, Upsample2x and Sigmoid take `[1, C, H, W]`. MeanOverHeight takes
 //! `[1, C, H, W]` and returns `[1, C, 1, W]`. ToSequence takes `[1, C, 1, W]`
 //! and returns `[W, C]`. Linear takes `[T, in]` and returns `[T, out]`.
 //!
@@ -38,7 +46,10 @@ use crate::error::OcrError;
 use crate::tensor::{Tensor, TensorBackend};
 
 const MAGIC: &[u8; 4] = b"TPTM";
+/// Version written by `encode_model`: all weights as f32.
 const VERSION: u32 = 1;
+/// Version written by `encode_model_int8`: weight tensors may be stored as INT8.
+const VERSION_INT8: u32 = 2;
 
 /// One layer of a [`NativeBackend`] graph.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +105,10 @@ pub enum Layer {
         /// Bias (`out_f`).
         bias: Vec<f32>,
     },
+    /// Nearest-neighbour 2x upsampling of height and width.
+    Upsample2x,
+    /// Element-wise logistic function.
+    Sigmoid,
 }
 
 /// Pure-Rust inference backend. See the module documentation for the format.
@@ -137,11 +152,37 @@ impl TensorBackend for NativeBackend {
     }
 }
 
-/// Serialises layers into the `TPTM` format.
+/// Serialises layers into the `TPTM` version 1 format (all f32).
 pub fn encode_model(layers: &[Layer]) -> Vec<u8> {
+    encode(layers, false)
+}
+
+/// Serialises layers into the `TPTM` version 2 format, storing weight tensors
+/// as INT8 with a per-tensor scale. Biases stay f32.
+pub fn encode_model_int8(layers: &[Layer]) -> Vec<u8> {
+    encode(layers, true)
+}
+
+/// Writes one weight tensor, as f32 or as INT8 with a per-tensor scale.
+fn put_weights(out: &mut Vec<u8>, w: &[f32], int8: bool) {
+    if !int8 {
+        put_f32s(out, w);
+        return;
+    }
+    out.push(1);
+    let max = w.iter().fold(0f32, |m, &v| m.max(libm::fabsf(v)));
+    let scale = if max > 0.0 { max / 127.0 } else { 1.0 };
+    put_u32(out, scale.to_bits());
+    for &v in w {
+        let q = libm::roundf(v / scale).clamp(-127.0, 127.0) as i8;
+        out.push(q as u8);
+    }
+}
+
+fn encode(layers: &[Layer], int8: bool) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
-    put_u32(&mut out, VERSION);
+    put_u32(&mut out, if int8 { VERSION_INT8 } else { VERSION });
     put_u32(&mut out, layers.len() as u32);
     for layer in layers {
         match layer {
@@ -150,7 +191,7 @@ pub fn encode_model(layers: &[Layer]) -> Vec<u8> {
                 for v in [in_c, out_c, kh, kw, sh, sw, ph, pw] {
                     put_u32(&mut out, *v as u32);
                 }
-                put_f32s(&mut out, weight);
+                put_weights(&mut out, weight, int8);
                 put_f32s(&mut out, bias);
             }
             Layer::Relu => out.push(2),
@@ -166,9 +207,11 @@ pub fn encode_model(layers: &[Layer]) -> Vec<u8> {
                 out.push(6);
                 put_u32(&mut out, *in_f as u32);
                 put_u32(&mut out, *out_f as u32);
-                put_f32s(&mut out, weight);
+                put_weights(&mut out, weight, int8);
                 put_f32s(&mut out, bias);
             }
+            Layer::Upsample2x => out.push(7),
+            Layer::Sigmoid => out.push(8),
         }
     }
     out
@@ -214,6 +257,22 @@ impl<'a> Reader<'a> {
         let b = self.take(bytes)?;
         Ok(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
     }
+
+    /// Reads a weight tensor of `n` values, honouring the version's dtype byte.
+    fn weights(&mut self, n: usize, version: usize) -> Result<Vec<f32>, OcrError> {
+        if version == VERSION as usize {
+            return self.f32s(n);
+        }
+        match self.u8()? {
+            0 => self.f32s(n),
+            1 => {
+                let scale = f32::from_bits(self.u32()? as u32);
+                let b = self.take(n)?;
+                Ok(b.iter().map(|&q| (q as i8) as f32 * scale).collect())
+            }
+            _ => Err(OcrError::Backend("unknown weight dtype")),
+        }
+    }
 }
 
 fn decode_model(bytes: &[u8]) -> Result<Vec<Layer>, OcrError> {
@@ -221,7 +280,8 @@ fn decode_model(bytes: &[u8]) -> Result<Vec<Layer>, OcrError> {
     if r.take(4)? != MAGIC {
         return Err(OcrError::Backend("bad model magic"));
     }
-    if r.u32()? != VERSION as usize {
+    let version = r.u32()?;
+    if version != VERSION as usize && version != VERSION_INT8 as usize {
         return Err(OcrError::Backend("unsupported model version"));
     }
     let count = r.u32()?;
@@ -239,7 +299,7 @@ fn decode_model(bytes: &[u8]) -> Result<Vec<Layer>, OcrError> {
                     .and_then(|v| v.checked_mul(kh))
                     .and_then(|v| v.checked_mul(kw))
                     .ok_or(OcrError::Backend("model size overflow"))?;
-                let weight = r.f32s(wn)?;
+                let weight = r.weights(wn, version)?;
                 let bias = r.f32s(out_c)?;
                 Layer::Conv2d { in_c, out_c, kh, kw, sh, sw, ph, pw, weight, bias }
             }
@@ -258,10 +318,12 @@ fn decode_model(bytes: &[u8]) -> Result<Vec<Layer>, OcrError> {
                 let wn = in_f
                     .checked_mul(out_f)
                     .ok_or(OcrError::Backend("model size overflow"))?;
-                let weight = r.f32s(wn)?;
+                let weight = r.weights(wn, version)?;
                 let bias = r.f32s(out_f)?;
                 Layer::Linear { in_f, out_f, weight, bias }
             }
+            7 => Layer::Upsample2x,
+            8 => Layer::Sigmoid,
             _ => return Err(OcrError::Backend("unknown layer tag")),
         };
         layers.push(layer);
@@ -310,9 +372,24 @@ fn apply(layer: &Layer, x: &Tensor) -> Result<Tensor, OcrError> {
             }
             Tensor::new(vec![1, *out_c, oh, ow], out)
         }
-        Layer::Relu => {
-            let data = x.data().iter().map(|&v| if v > 0.0 { v } else { 0.0 }).collect();
-            Tensor::new(x.shape().to_vec(), data)
+        Layer::Relu => apply_elementwise(x, |v| if v > 0.0 { v } else { 0.0 }),
+        Layer::Sigmoid => apply_elementwise(x, |v| 1.0 / (1.0 + libm::expf(-v))),
+        Layer::Upsample2x => {
+            let [n, c, h, w] = expect4(x)?;
+            if n != 1 {
+                return Err(OcrError::Backend("upsample input must have batch 1"));
+            }
+            let src = x.data();
+            let (oh, ow) = (h * 2, w * 2);
+            let mut out = vec![0f32; c * oh * ow];
+            for ci in 0..c {
+                for oy in 0..oh {
+                    for ox in 0..ow {
+                        out[(ci * oh + oy) * ow + ox] = src[(ci * h + oy / 2) * w + ox / 2];
+                    }
+                }
+            }
+            Tensor::new(vec![1, c, oh, ow], out)
         }
         Layer::MaxPool2d { kh, kw, sh, sw } => {
             let [n, c, h, w] = expect4(x)?;
@@ -395,6 +472,11 @@ fn apply(layer: &Layer, x: &Tensor) -> Result<Tensor, OcrError> {
             Tensor::new(vec![t, *out_f], out)
         }
     }
+}
+
+fn apply_elementwise(x: &Tensor, f: impl Fn(f32) -> f32) -> Result<Tensor, OcrError> {
+    let data = x.data().iter().map(|&v| f(v)).collect();
+    Tensor::new(x.shape().to_vec(), data)
 }
 
 fn expect4(x: &Tensor) -> Result<[usize; 4], OcrError> {
@@ -488,6 +570,40 @@ mod tests {
         let b = loaded.run_inference(&input).unwrap();
         assert_eq!(a, b);
         assert_eq!(b.shape(), &[3, 3]);
+    }
+
+    #[test]
+    fn upsample_and_sigmoid() {
+        let net = NativeBackend::from_layers(vec![Layer::Upsample2x, Layer::Sigmoid]);
+        let out = net.run_inference(&t(&[1, 1, 1, 2], &[0.0, 1.0])).unwrap();
+        assert_eq!(out.shape(), &[1, 1, 2, 4]);
+        let half = 0.5f32;
+        assert!((out.data()[0] - half).abs() < 1e-6);
+        assert_eq!(out.data()[0], out.data()[1]);
+        // Row 0 is [s(0), s(0), s(1), s(1)]. Row 1 starts again with s(0).
+        let s1 = 1.0 / (1.0 + libm::expf(-1.0));
+        assert!((out.data()[2] - s1).abs() < 1e-6 && (out.data()[3] - s1).abs() < 1e-6);
+        assert!((out.data()[4] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn int8_model_is_smaller_and_close_to_f32() {
+        let weight: Vec<f32> = (0..36).map(|i| libm::sinf(i as f32) * 0.8).collect();
+        let layers = vec![
+            Layer::Conv2d {
+                in_c: 4, out_c: 1, kh: 3, kw: 3, sh: 1, sw: 1, ph: 1, pw: 1,
+                weight: weight.clone(), bias: vec![0.25],
+            },
+        ];
+        let f32_bytes = encode_model(&layers);
+        let i8_bytes = encode_model_int8(&layers);
+        assert!(i8_bytes.len() < f32_bytes.len());
+
+        let mut q = NativeBackend::new();
+        q.load_model(&i8_bytes).unwrap();
+        let Layer::Conv2d { weight: dq, .. } = &q.layers()[0] else { panic!("conv expected") };
+        let max_err = weight.iter().zip(dq).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(max_err <= 0.8 / 127.0 + 1e-6, "max error {max_err}");
     }
 
     #[test]
