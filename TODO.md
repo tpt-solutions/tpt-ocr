@@ -60,26 +60,26 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 - [x] Define `TensorBackend` trait and `Tensor` type
 - [ ] ~~Implement `TractBackend` (`tract-onnx`)~~ dropped: tract-onnx pulls in Apache-2.0-only crates (`prost`, `minijinja`), which the crate rule bans. `NativeBackend` replaces it.
-- [ ] Build synthetic text dataset generator (permissively licensed fonts and corpus) (blocked: most font licences, including OFL, are not in the locked data allowlist (MIT, BSD, CC0, public domain). Needs a decision on which fonts to use)
-- [ ] Verify each font and corpus license; record in `DATA_LICENSES.md` (partial: MJSynth and SynthText checked and excluded in spec.txt; fonts and corpora not yet chosen)
-- [ ] Train CRNN recognizer on GPU (blocked: needs GPU training run; dataset first)
-- [ ] Train DB or EAST detector on GPU (own-trained, same data policy) (blocked: needs GPU training run; dataset first)
+- [x] Build synthetic text dataset generator (own 5x7 glyph font and word list, no third-party assets). Generates line and page images with labels
+- [x] Verify each font and corpus license; record in `DATA_LICENSES.md` (all assets are our own; MJSynth and SynthText excluded)
+- [x] Train CRNN recognizer (trained on CPU: no GPU on this machine. 6 epochs on 100k synthetic lines; validation CER 0.0031, exact 0.979 on 2,000 lines)
+- [x] Train DB or EAST detector (own DB-style segmentation net, trained on CPU on 6,000 synthetic pages; box F1 0.553 on 500 validation pages, vs 0.232 classical. Not the exact DB or EAST architecture)
 - [ ] Export both models to ONNX (dropped with TractBackend). Models export to the `TPTM` format via `native::encode_model` instead (blocked: needs trained models)
 - [x] Implement pure-Rust greedy CTC decoder
-- [ ] Implement `DefaultRecognizer` and `DefaultDetector` (partial: generic `CrnnRecognizer<B>` exists; no default model or neural detector yet)
+- [x] Implement `DefaultRecognizer` and `DefaultDetector` (`DefaultDetector` in src/detect/neural.rs; the default recogniser is `CrnnRecognizer` over `NativeBackend`)
 - [x] Implement `DefaultPostprocessor` (unicode-normalization, confidence)
 - [x] Builder API: `OcrEngine::builder()` as in spec section 7
-- [ ] Test: accuracy benchmark on held-out synthetic set and a small real-scan set (blocked: needs trained models and held-out data)
-- [ ] **Milestone:** read text accurately from the Phase 2 bounding boxes (blocked: needs trained models)
+- [ ] Test: accuracy benchmark on held-out synthetic set and a small real-scan set (synthetic held-out done: CER 0.0031. Real-scan set still missing: no real scans available here. A PIL-font sample page gives garbage output, so generalisation is unproven)
+- [ ] **Milestone:** read text accurately from the Phase 2 bounding boxes (synthetic lines: yes. Sample page: no. Blocked on real-scan data and a fix for the domain gap)
 
 ## Phase 4: Native backend and optimization (spec weeks 10–12)
 
 - [x] Implement `NativeBackend` (pure-Rust, `no_std` + alloc). Plain loops, no SIMD yet. Uses the `TPTM` model format
-- [ ] Quantize CRNN and detector to INT8 (blocked: needs trained models)
+- [ ] Quantize CRNN and detector to INT8 (partial: weight-only INT8 storage in TPTM v2. Models are 4x smaller, CER unchanged (0.0031 vs 0.0031). Compute is still f32, so no integer kernels yet. Detector not yet quantized)
 - [x] Verify `no_std` build for the core (excluding file I/O)
-- [ ] Benchmark NativeBackend (speed, memory) (blocked: needs a real CRNN model to benchmark)
+- [ ] Benchmark NativeBackend (speed, memory) (partial: recogniser 72 ms/line idle, detector 3.2 s/page at 320x320. Memory not measured. Naive loops, no SIMD)
 - [x] CLI binary: `tpt-ocr scan.png --model m.tptm` outputs text (wiring tested with a hand-built model; real output needs a trained model)
-- [ ] **Milestone:** runs without std (except file I/O), edge-deployable performance (blocked: needs NativeBackend and models)
+- [ ] **Milestone:** runs without std (except file I/O), edge-deployable performance (core builds for bare metal. Performance not yet edge-ready: 3.2 s per detector page)
 
 ## Ongoing
 

@@ -13,7 +13,10 @@ use std::process::ExitCode;
 
 use tpt_ocr::native::NativeBackend;
 use tpt_ocr::recognize::CrnnRecognizer;
-use tpt_ocr::{ClassicalDetector, DefaultPostprocessor, DefaultPreprocessor, OcrEngine, OcrImageOwned};
+use tpt_ocr::{
+    ClassicalDetector, DefaultDetector, DefaultPostprocessor, DefaultPreprocessor, OcrEngine, OcrImageOwned,
+    TensorBackend,
+};
 
 /// Printable ASCII, 0x20 to 0x7E in code order. Class k maps to the k-th character (1-based).
 const DEFAULT_CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
@@ -24,10 +27,11 @@ struct Options {
     charset: String,
     height: usize,
     max_width: usize,
+    detector: Option<String>,
 }
 
 fn usage() -> &'static str {
-    "usage: tpt-ocr <image> --model <model.tptm> [--charset <chars>] [--height <px>] [--max-width <px>]"
+    "usage: tpt-ocr <image> --model <model.tptm> [--detector <model.tptm>] [--charset <chars>] [--height <px>] [--max-width <px>]"
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -36,6 +40,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut charset = DEFAULT_CHARSET.to_string();
     let mut height = 32usize;
     let mut max_width = 512usize;
+    let mut detector = None;
 
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -43,6 +48,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         match arg.as_str() {
             "--model" => model = Some(value("--model")?),
             "--charset" => charset = value("--charset")?,
+            "--detector" => detector = Some(value("--detector")?),
             "--height" => height = value("--height")?.parse().map_err(|_| "--height must be a number")?,
             "--max-width" => {
                 max_width = value("--max-width")?.parse().map_err(|_| "--max-width must be a number")?
@@ -62,6 +68,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         charset,
         height,
         max_width,
+        detector,
     })
 }
 
@@ -74,13 +81,20 @@ fn run(opts: &Options) -> Result<(), String> {
     let recognizer = CrnnRecognizer::new(backend, &opts.charset, opts.height, opts.max_width)
         .map_err(|e| e.to_string())?;
 
-    let engine = OcrEngine::builder()
+    let builder = OcrEngine::builder()
         .with_preprocessor(DefaultPreprocessor::new())
-        .with_detector(ClassicalDetector::default())
         .with_recognizer(recognizer)
-        .with_post_processor(DefaultPostprocessor::new())
-        .build()
-        .map_err(|e| e.to_string())?;
+        .with_post_processor(DefaultPostprocessor::new());
+    let engine = match &opts.detector {
+        None => builder.with_detector(ClassicalDetector::default()).build(),
+        Some(path) => {
+            let bytes = std::fs::read(path).map_err(|e| format!("reading detector: {e}"))?;
+            let mut backend = NativeBackend::new();
+            backend.load_model(&bytes).map_err(|e| e.to_string())?;
+            builder.with_detector(DefaultDetector::new(backend)).build()
+        }
+    }
+    .map_err(|e| e.to_string())?;
 
     let doc = engine.process(&image.view()).map_err(|e| e.to_string())?;
     for line in doc.lines() {
