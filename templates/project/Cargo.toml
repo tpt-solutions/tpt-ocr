@@ -1,0 +1,8 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Pin a release or a commit once one is published. Until then, this tracks the default branch.
+tpt-ocr = { git = "https://github.com/tpt-solutions/tpt-ocr", features = ["std"] }
