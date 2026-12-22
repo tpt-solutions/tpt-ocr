@@ -55,6 +55,8 @@ fn recognises_text_with_model() {
         .arg(&model)
         .arg("--charset")
         .arg("ab")
+        .arg("--detector")
+        .arg("classical")
         .output()
         .unwrap();
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -76,10 +78,121 @@ fn blank_model_prints_nothing() {
         .arg(&model)
         .arg("--charset")
         .arg("ab")
+        .arg("--detector")
+        .arg("classical")
         .output()
         .unwrap();
     assert!(out.status.success());
     assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn neural_detector_is_default_and_its_absence_is_reported() {
+    let dir = scratch_dir("nodet");
+    let page = write_page(&dir);
+    let model = dir.join("model.tptm");
+    std::fs::write(&model, constant_model(3, 1)).unwrap();
+
+    // No --detector and no detector.tptm beside the model: a runtime error, not a silent fallback.
+    let out = Command::new(env!("CARGO_BIN_EXE_tpt-ocr"))
+        .arg(&page)
+        .arg("--model")
+        .arg(&model)
+        .arg("--charset")
+        .arg("ab")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("detector.tptm"), "stderr: {stderr}");
+}
+
+#[test]
+fn json_output_has_text_confidence_and_box() {
+    let dir = scratch_dir("json");
+    let page = write_page(&dir);
+    let model = dir.join("model.tptm");
+    std::fs::write(&model, constant_model(3, 1)).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_tpt-ocr"))
+        .arg(&page)
+        .arg("--model")
+        .arg(&model)
+        .arg("--charset")
+        .arg("ab")
+        .arg("--detector")
+        .arg("classical")
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.starts_with("[\n"), "unexpected output: {stdout}");
+    assert!(stdout.contains("\"text\": \"a\""), "unexpected output: {stdout}");
+    assert!(stdout.contains("\"confidence\": "), "unexpected output: {stdout}");
+    assert!(stdout.contains("\"width\": "), "unexpected output: {stdout}");
+}
+
+#[test]
+fn version_flag_prints_package_version() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tpt-ocr")).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.trim(), format!("tpt-ocr {}", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn directory_and_stdin_inputs() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let dir = scratch_dir("multi");
+    let page = write_page(&dir);
+    let images = dir.join("images");
+    std::fs::create_dir_all(&images).unwrap();
+    std::fs::copy(&page, images.join("a.png")).unwrap();
+    std::fs::copy(&page, images.join("b.png")).unwrap();
+    std::fs::write(images.join("notes.txt"), "not an image").unwrap();
+    let model = dir.join("model.tptm");
+    std::fs::write(&model, constant_model(3, 1)).unwrap();
+
+    // Directory: every PNG in it, sorted, one tab-prefixed line per detected line.
+    let out = Command::new(env!("CARGO_BIN_EXE_tpt-ocr"))
+        .arg(&images)
+        .arg("--model")
+        .arg(&model)
+        .arg("--charset")
+        .arg("ab")
+        .arg("--detector")
+        .arg("classical")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("a.png\t["), "unexpected output: {stdout}");
+    assert!(stdout.contains("b.png\t["), "unexpected output: {stdout}");
+    assert!(!stdout.contains("notes"), "non-image file was read: {stdout}");
+
+    // Stdin: `-` reads the image bytes from standard input.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tpt-ocr"))
+        .arg("-")
+        .arg("--model")
+        .arg(&model)
+        .arg("--charset")
+        .arg("ab")
+        .arg("--detector")
+        .arg("classical")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&std::fs::read(&page).unwrap()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // One input: no name prefix, same format as a single file.
+    assert!(stdout.starts_with('[') && stdout.contains("] a"), "unexpected output: {stdout}");
 }
 
 #[test]

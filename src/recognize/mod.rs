@@ -20,7 +20,11 @@ use crate::error::OcrError;
 use crate::image::OcrImage;
 use crate::tensor::{Tensor, TensorBackend};
 use crate::traits::Recognizer;
-use crate::types::{Line, TextRegion};
+use crate::types::{Line, Rect, TextRegion};
+
+/// Paper margin added on each side of a region before recognition, in pixels.
+/// Training lines have 6 to 17 px of paper either side of the text.
+pub const HORIZONTAL_MARGIN: usize = 8;
 
 /// Recognizer that runs a CRNN-style model through a [`TensorBackend`].
 #[derive(Debug)]
@@ -47,21 +51,34 @@ impl<B: TensorBackend> CrnnRecognizer<B> {
         Ok(Self { backend, charset, input_height, max_width })
     }
 
-    /// Crops and resizes a region to the network input. Uses nearest-neighbour sampling.
+    /// Prepares a region as network input.
+    ///
+    /// The network was trained with text at its natural size, one pixel per pixel.
+    /// So the region is not stretched vertically. It is centred in the input height,
+    /// cropped or padded with paper. Only a region wider than `max_width` is squeezed
+    /// horizontally. Nearest-neighbour sampling.
     fn prepare(&self, image: &OcrImage, region: &TextRegion) -> Result<Tensor, OcrError> {
-        let b = region.bbox;
+        // Widen the crop by a paper margin on each side, as in the training lines.
+        let r = region.bbox;
+        let x0 = r.x.saturating_sub(HORIZONTAL_MARGIN);
+        let x1 = (r.x + r.width + HORIZONTAL_MARGIN).min(image.width()).max(x0 + 1);
+        let b = Rect::new(x0, r.y, x1 - x0, r.height);
         let crop = image.sub_image(b.x, b.y, b.width, b.height)?;
         let ch = crop.channels() as usize;
-        let scale = self.input_height as f64 / b.height as f64;
-        let out_w = ((b.width as f64 * scale) as usize).clamp(1, self.max_width);
-        let (oh, ow) = (self.input_height, out_w);
+        let (oh, ow) = (self.input_height, b.width.clamp(1, self.max_width));
+        let sx_scale = ow as f64 / b.width.max(1) as f64;
+        // Source row that lands on output row 0 (negative means paper above the region).
+        let top = (oh as isize - b.height as isize) / 2;
 
-        let mut data = vec![0f32; oh * ow];
+        let mut data = vec![1f32; oh * ow]; // paper
         for oy in 0..oh {
-            let sy = (oy * b.height / oh).min(b.height - 1);
-            let row = crop.row(sy).expect("row in range");
+            let sy = oy as isize - top;
+            if sy < 0 || sy >= b.height as isize {
+                continue;
+            }
+            let row = crop.row(sy as usize).expect("row in range");
             for ox in 0..ow {
-                let sx = (ox * b.width / ow).min(b.width - 1);
+                let sx = (((ox as f64 + 0.5) / sx_scale) as usize).min(b.width - 1);
                 let px = &row[sx * ch..sx * ch + ch];
                 let sum: u32 = px.iter().map(|&v| v as u32).sum();
                 data[oy * ow + ox] = (sum as f32 / ch as f32) / 255.0;

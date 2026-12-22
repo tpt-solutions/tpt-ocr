@@ -85,9 +85,9 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 ### Bugs and inconsistencies
 
-- [ ] **CLI end-to-end accuracy gap (main cause found: the detector).** The CER 0.0031 comes from `examples/eval_lines.rs`, which feeds whole line crops straight to the recogniser. The CLI runs `ClassicalDetector`, which splits each synthetic line into about 3.9 regions. Measured on 300 lines of `data/synth_val` with `crnn_final`, joining the recognised pieces gives CER 0.75 (exact 0.04). Widening the horizontal gap helps but not enough: gap 16 gives CER 0.62, gap 40 gives 0.32 with 1.1 regions per line. The neural detector (`models/detector.tptm`) gives CER 0.40, exact 0.31. Both detectors are poor on single-line crops, so the detection stage needs work before the CLI can be trusted
+- [x] **CLI end-to-end accuracy gap (fixed).** Three causes. (1) The recogniser stretched every detected box to the 32 px input height, which shrank the text. Boxes are now centred and padded at natural scale, as in training. Neural CER fell from 0.4574 to 0.0142. (2) The detectors split each line into pieces. `merge_into_lines` joins pieces on one line (overlap at least half the smaller height, gap at most twice the median height). Classical CER fell from 0.3085 to 0.1596. (3) Crops had no horizontal margin, so edge glyphs were clipped. An 8 px paper margin (`HORIZONTAL_MARGIN`) brings classical CER to 0.0213 and neural CER to 0.0106. Margins from 4 to 12 px give the same result. Remaining: one-character errors such as `beeO`, and the fixture is small (about 300 characters)
 - [x] **Binarization hurt the recogniser (fixed in code).** The recogniser was trained on grayscale, but the engine passed it the Sauvola-binarized image. Same 300 lines: raw grayscale CER 0.0032 (exact 0.977), binarized CER 0.0176 (exact 0.903). `Preprocessor` now returns `Prepared { binary, gray }` (same deskew for both). The detector gets `binary`, the recogniser gets `gray`. A unit test checks the split. The CLI output on lines is not measurably better yet, because the detector still splits them (see above)
-- [ ] Make the neural detector the CLI default when a detector model is present. The neural detector is better on the page metric (F1 0.55 vs 0.23) and on single lines (CER 0.40 vs 0.75). Needs a decision on the default
+- [x] Neural detector is the CLI default. Without `--detector`, the CLI loads `detector.tptm` from the same directory as `--model`, and exits 1 with a message if it is missing. `--detector classical` opts out. The neural detector is better on the page metric (F1 0.55 vs 0.23) and on single lines (CER 0.40 vs 0.75). The library default (`ClassicalDetector`) is unchanged
 - [x] CLI: `-h`/`--help` prints usage to stdout and exits 0. Missing or invalid arguments still exit 2
 - [x] `eval_lines` was missing from the `[[example]]` list, so it built without `std` and broke `--all-targets` (fixed in Cargo.toml)
 - [x] Rewrite README: current status, CLI quick start, library example (compiled to check it), model setup, Python tools. The `my_recognizer` placeholder is gone
@@ -98,7 +98,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [ ] Add `tpt-ocr fetch-model` to download and verify a model
 - [x] Add `tools/requirements.txt` and `tools/README.md` covering training, export and eval (commands checked against the scripts)
 - [ ] Clean up `models/`: keep one canonical set of models, move checkpoints (`.pt`), `epoch0` and duplicates out
-- [ ] `examples/quickstart/`: clone-to-output in three commands, with a sample image and expected output
+- [x] `examples/quickstart/`: sample page, recorded output and the ground truth. The output is not yet correct, and the README says so
 - [ ] Recipes in `examples/`: batch CLI, library embedding, custom recogniser, fixed-format field reader (serial numbers, meters, labels), train on your own font
 - [ ] `cargo generate` template for a project that depends on tpt-ocr
 - [ ] Docs: architecture page and a "bring your own model" guide
@@ -106,9 +106,9 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 ### CLI features
 
-- [ ] `--json` output with boxes, confidences and reading order
-- [ ] Multiple images, directories, and stdin (`-`)
-- [ ] `--version`
+- [x] `--json` output: an array of `text`, `confidence` and pixel box (`x`, `y`, `width`, `height`), in reading order
+- [x] Multiple images, directories (every PNG or JPEG in them, sorted), and stdin (`-`). With several inputs, text lines start with the input name and a tab, and JSON objects get a `file` key. A failing input is reported and the rest still run. Exit code is 1 if any failed
+- [x] `--version`
 - [ ] `--threshold` to flag low-confidence lines
 - [ ] Expose detected boxes from the library API, not only text
 
@@ -118,10 +118,10 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] CI: byte-compile the `tools/` Python scripts (new `python-tools` job)
 - [ ] CI: run the `tools/` Python scripts on a small fixture set (only compile is checked so far)
 - [x] End-to-end regression fixture: 10 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER: classical 0.6312 (limit 0.65), neural 0.3085 (limit 0.33). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
-- [ ] Regression ratchet: lower the limits as the detector improves. Target: classical CER under 0.05 before the CLI is trusted
+- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.03, classical 0.04 (both met the old 0.05 target). Next: a larger fixture, since 10 pages (about 300 characters) is noisy
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [ ] Benchmark tracking in CI so speed claims can be checked over time
-- [ ] Add a `justfile` (or Makefile) with `test`, `eval`, `bench`, `train-quick`, `fetch-model`
+- [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). Still missing: `eval`, `bench`, `fetch-model`
 - [ ] Dependency update bot (Dependabot or Renovate) for Cargo, with the licence check on each update
 
 ### Innovation (proposals, not committed)

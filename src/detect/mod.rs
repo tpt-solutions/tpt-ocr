@@ -67,7 +67,14 @@ impl Detector for ClassicalDetector {
         close_rows(&mut mask, w, h, self.horizontal_gap);
         close_cols(&mut mask, w, h, self.vertical_gap);
 
-        Ok(regions_from_mask(&mask, w, h, self.min_width, self.min_height, self.simplify_epsilon))
+        Ok(merge_into_lines(regions_from_mask(
+            &mask,
+            w,
+            h,
+            self.min_width,
+            self.min_height,
+            self.simplify_epsilon,
+        )))
     }
 }
 
@@ -100,6 +107,80 @@ pub fn regions_from_mask(
         regions.push(TextRegion { polygon, bbox });
     }
     regions
+}
+
+/// Joins regions that lie on the same text line into one region per line.
+///
+/// Two regions join when their vertical overlap is at least half the smaller height, and
+/// the horizontal gap between them is at most twice the median height. The join is
+/// transitive. The joined box is the union of its members. Output is ordered top to bottom,
+/// then left to right.
+pub fn merge_into_lines(regions: Vec<TextRegion>) -> Vec<TextRegion> {
+    let n = regions.len();
+    if n < 2 {
+        return regions;
+    }
+    let mut heights: Vec<usize> = regions.iter().map(|r| r.bbox.height).collect();
+    heights.sort_unstable();
+    let max_gap = 2 * heights[n / 2].max(1);
+
+    fn find(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+
+    let mut parent: Vec<usize> = (0..n).collect();
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (regions[i].bbox, regions[j].bbox);
+            let top = a.y.max(b.y);
+            let bottom = (a.y + a.height).min(b.y + b.height);
+            let overlap = bottom.saturating_sub(top);
+            if 2 * overlap < a.height.min(b.height).max(1) {
+                continue;
+            }
+            // Horizontal gap: zero when the boxes overlap in x.
+            let gap = b.x.saturating_sub(a.x + a.width).max(a.x.saturating_sub(b.x + b.width));
+            if gap > max_gap {
+                continue;
+            }
+            let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
+            if ri != rj {
+                parent[ri] = rj;
+            }
+        }
+    }
+
+    // Union of member boxes, per group root: (x0, y0, x1, y1).
+    let mut boxes: Vec<Option<(usize, usize, usize, usize)>> = vec![None; n];
+    for (i, region) in regions.iter().enumerate() {
+        let root = find(&mut parent, i);
+        let b = region.bbox;
+        let (x1, y1) = (b.x + b.width, b.y + b.height);
+        boxes[root] = Some(match boxes[root] {
+            None => (b.x, b.y, x1, y1),
+            Some((x0, y0, rx1, ry1)) => (x0.min(b.x), y0.min(b.y), rx1.max(x1), ry1.max(y1)),
+        });
+    }
+
+    let mut out: Vec<TextRegion> = boxes
+        .into_iter()
+        .flatten()
+        .map(|(x0, y0, x1, y1)| TextRegion {
+            polygon: vec![
+                Point { x: x0, y: y0 },
+                Point { x: x1, y: y0 },
+                Point { x: x1, y: y1 },
+                Point { x: x0, y: y1 },
+            ],
+            bbox: Rect::new(x0, y0, x1 - x0, y1 - y0),
+        })
+        .collect();
+    out.sort_by_key(|r| (r.bbox.y, r.bbox.x));
+    out
 }
 
 fn bounding_box(points: &[(usize, usize)]) -> Rect {
@@ -291,5 +372,37 @@ mod tests {
             ClassicalDetector::default().detect(&img),
             Err(OcrError::InvalidChannels(3))
         );
+    }
+
+    fn region(x: usize, y: usize, w: usize, h: usize) -> TextRegion {
+        TextRegion { polygon: Vec::new(), bbox: Rect::new(x, y, w, h) }
+    }
+
+    #[test]
+    fn boxes_on_one_line_merge() {
+        // Three pieces of one 20 px line, with 4 px gaps, and one box on the line below.
+        let merged = merge_into_lines(vec![
+            region(0, 10, 30, 20),
+            region(34, 12, 30, 18),
+            region(68, 10, 20, 20),
+            region(0, 50, 30, 20),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].bbox, Rect::new(0, 10, 88, 20));
+        assert_eq!(merged[1].bbox, Rect::new(0, 50, 30, 20));
+    }
+
+    #[test]
+    fn distant_boxes_on_one_line_stay_apart() {
+        // A gap of 100 px is far more than twice the 20 px median height.
+        let merged = merge_into_lines(vec![region(0, 10, 30, 20), region(130, 10, 30, 20)]);
+        assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn merge_keeps_single_and_empty_input() {
+        assert!(merge_into_lines(Vec::new()).is_empty());
+        let one = merge_into_lines(vec![region(5, 5, 10, 10)]);
+        assert_eq!(one.len(), 1);
     }
 }

@@ -30,20 +30,27 @@ cargo build --release --features std
 target/release/tpt-ocr scan.png --model models/crnn.tptm
 ```
 
-Each detected line prints as `[confidence] text`. Add a detector model for
-better boxes:
+The neural detector is the default. The CLI loads `detector.tptm` from the same
+directory as `--model`, so `models/crnn.tptm` also needs `models/detector.tptm`.
+Each detected line prints as `[confidence] text`. [examples/quickstart](examples/quickstart/README.md)
+runs the same steps on a sample page with the committed models.
+
+To use a detector model from elsewhere, or the classical detector instead:
 
 ```sh
-target/release/tpt-ocr scan.png --model models/crnn.tptm --detector models/detector.tptm
+target/release/tpt-ocr scan.png --model models/crnn.tptm --detector path/to/detector.tptm
+target/release/tpt-ocr scan.png --model models/crnn.tptm --detector classical
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--model <file>` | required | Recogniser model (`.tptm`) |
-| `--detector <file>` | classical | Neural detector model (`.tptm`) |
+| `--detector <file\|classical>` | `detector.tptm` beside `--model` | Neural detector model, or `classical` for the classical detector |
 | `--charset <chars>` | printable ASCII | Output characters, in class order from 1 |
 | `--height <px>` | 32 | Recogniser input height |
 | `--max-width <px>` | 512 | Recogniser input width cap |
+| `--json` | off | Print a JSON array of `text`, `confidence` and pixel box, in reading order |
+| `--version` | | Print the version and exit |
 | `-h`, `--help` | | Print usage and exit |
 
 Exit codes: `0` success, `1` runtime error, `2` bad arguments.

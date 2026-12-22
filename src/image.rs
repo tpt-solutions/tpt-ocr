@@ -194,8 +194,18 @@ impl OcrImageOwned {
 impl OcrImageOwned {
     /// Loads a PNG or JPEG file. Grey images keep one channel; others become RGB.
     pub fn from_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self, OcrError> {
-        use ::image::ColorType;
         let img = ::image::open(path).map_err(|e| OcrError::Io(alloc::format!("{e}")))?;
+        Self::from_dynamic(img)
+    }
+
+    /// Decodes a PNG or JPEG held in memory. Same channel rules as [`from_file`](Self::from_file).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OcrError> {
+        let img = ::image::load_from_memory(bytes).map_err(|e| OcrError::Io(alloc::format!("{e}")))?;
+        Self::from_dynamic(img)
+    }
+
+    fn from_dynamic(img: ::image::DynamicImage) -> Result<Self, OcrError> {
+        use ::image::ColorType;
         let (width, height) = (img.width() as usize, img.height() as usize);
         match img.color() {
             ColorType::L8 | ColorType::La8 | ColorType::L16 | ColorType::La16 => {

@@ -14,7 +14,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::detect::regions_from_mask;
+use crate::detect::{merge_into_lines, regions_from_mask};
 use crate::error::OcrError;
 use crate::image::OcrImage;
 use crate::tensor::{Tensor, TensorBackend};
@@ -78,7 +78,7 @@ impl<B: TensorBackend> Detector for DefaultDetector<B> {
         let (w, h) = (image.width(), image.height());
         let map = self.probability_map(image)?;
         let mask: Vec<u8> = map.iter().map(|&p| (p > self.threshold) as u8).collect();
-        Ok(regions_from_mask(&mask, w, h, self.min_width, self.min_height, self.simplify_epsilon))
+        Ok(merge_into_lines(regions_from_mask(&mask, w, h, self.min_width, self.min_height, self.simplify_epsilon)))
     }
 }
 

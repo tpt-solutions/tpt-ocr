@@ -4,43 +4,171 @@
 //! `tpt-ocr` command-line tool: recognises the text in an image.
 //!
 //! ```text
-//! tpt-ocr <image> --model <model.tptm> [--charset <chars>] [--height <px>] [--max-width <px>]
+//! tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--json]
 //! ```
 //!
-//! Each detected line is printed as `[confidence] text`.
+//! Inputs: a PNG or JPEG file, a directory (every PNG or JPEG in it, sorted), or `-` for an
+//! image on stdin. The neural detector is the default. Without `--detector`, the CLI loads
+//! `detector.tptm` from the same directory as `--model`. `--detector classical` selects the
+//! classical detector instead.
+//!
+//! Each detected line is printed as `[confidence] text`. With more than one input, each line
+//! starts with the input name and a tab. With `--json`, output is one array of objects.
 
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use tpt_ocr::native::NativeBackend;
 use tpt_ocr::recognize::CrnnRecognizer;
 use tpt_ocr::{
-    ClassicalDetector, DefaultDetector, DefaultPostprocessor, DefaultPreprocessor, OcrEngine, OcrImageOwned,
-    TensorBackend,
+    ClassicalDetector, DefaultDetector, DefaultPostprocessor, DefaultPreprocessor, Document, Line, OcrEngine,
+    OcrImageOwned, TensorBackend,
 };
 
 /// Printable ASCII, 0x20 to 0x7E in code order. Class k maps to the k-th character (1-based).
 const DEFAULT_CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
 struct Options {
-    image: String,
+    inputs: Vec<String>,
     model: String,
     charset: String,
     height: usize,
     max_width: usize,
     detector: Option<String>,
+    json: bool,
 }
 
 fn usage() -> &'static str {
-    "usage: tpt-ocr <image> --model <model.tptm> [--detector <model.tptm>] [--charset <chars>] [--height <px>] [--max-width <px>]"
+    "usage: tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--json]\n       tpt-ocr --version"
+}
+
+/// Writes `s` as a JSON string literal.
+fn json_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Adds one JSON object per line to `rows`. Boxes are in pixels. `file` adds a `"file"` key.
+fn push_json_rows<'a>(lines: impl Iterator<Item = &'a Line>, file: Option<&str>, rows: &mut Vec<String>) {
+    for l in lines {
+        let file_field = match file {
+            Some(f) => format!("\"file\": {}, ", json_string(f)),
+            None => String::new(),
+        };
+        rows.push(format!(
+            "  {{{file_field}\"text\": {}, \"confidence\": {:.4}, \"x\": {}, \"y\": {}, \"width\": {}, \"height\": {}}}",
+            json_string(&l.text),
+            l.confidence,
+            l.bbox.x,
+            l.bbox.y,
+            l.bbox.width,
+            l.bbox.height
+        ));
+    }
+}
+
+fn print_json_rows(rows: &[String]) {
+    if rows.is_empty() {
+        println!("[]");
+    } else {
+        println!("[\n{}\n]", rows.join(",\n"));
+    }
+}
+
+/// One thing to read: a file, or stdin (`-`).
+enum Input {
+    File(PathBuf),
+    Stdin,
+}
+
+impl Input {
+    fn label(&self) -> String {
+        match self {
+            Input::File(p) => p.display().to_string(),
+            Input::Stdin => "<stdin>".to_string(),
+        }
+    }
+}
+
+/// Expands the arguments. `-` is stdin. A directory is every PNG or JPEG in it, sorted.
+/// Anything else is a file.
+fn expand_inputs(args: &[String]) -> Result<Vec<Input>, String> {
+    let mut out = Vec::new();
+    for arg in args {
+        if arg == "-" {
+            out.push(Input::Stdin);
+        } else if Path::new(arg).is_dir() {
+            let mut found = Vec::new();
+            for entry in std::fs::read_dir(arg).map_err(|e| format!("reading {arg}: {e}"))? {
+                let path = entry.map_err(|e| format!("reading {arg}: {e}"))?.path();
+                let is_image = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .is_some_and(|e| e == "png" || e == "jpg" || e == "jpeg");
+                if path.is_file() && is_image {
+                    found.push(path);
+                }
+            }
+            if found.is_empty() {
+                return Err(format!("no PNG or JPEG files in {arg}"));
+            }
+            found.sort();
+            out.extend(found.into_iter().map(Input::File));
+        } else {
+            out.push(Input::File(PathBuf::from(arg)));
+        }
+    }
+    Ok(out)
+}
+
+/// Where the detector comes from.
+enum DetectorSource {
+    Neural(PathBuf),
+    Classical,
+}
+
+/// `--detector <path>` loads that model. `--detector classical` uses the classical
+/// detector. Without the flag, the detector is `detector.tptm` next to the recogniser model.
+fn detector_source(opts: &Options) -> Result<DetectorSource, String> {
+    match opts.detector.as_deref() {
+        Some("classical") => Ok(DetectorSource::Classical),
+        Some(path) => Ok(DetectorSource::Neural(PathBuf::from(path))),
+        None => {
+            let path = Path::new(&opts.model).with_file_name("detector.tptm");
+            if path.is_file() {
+                Ok(DetectorSource::Neural(path))
+            } else {
+                Err(format!(
+                    "no detector model at {}; pass --detector <model.tptm>, or --detector classical",
+                    path.display()
+                ))
+            }
+        }
+    }
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
-    let mut image = None;
     let mut model = None;
     let mut charset = DEFAULT_CHARSET.to_string();
     let mut height = 32usize;
     let mut max_width = 512usize;
     let mut detector = None;
+    let mut json = false;
+    let mut inputs = Vec::new();
 
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -49,30 +177,30 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--model" => model = Some(value("--model")?),
             "--charset" => charset = value("--charset")?,
             "--detector" => detector = Some(value("--detector")?),
+            "--json" => json = true,
             "--height" => height = value("--height")?.parse().map_err(|_| "--height must be a number")?,
             "--max-width" => {
                 max_width = value("--max-width")?.parse().map_err(|_| "--max-width must be a number")?
             }
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
-            s => {
-                if image.replace(s.to_string()).is_some() {
-                    return Err("only one image may be given".into());
-                }
-            }
+            s => inputs.push(s.to_string()),
         }
     }
+    if inputs.is_empty() {
+        return Err("no image given".into());
+    }
     Ok(Options {
-        image: image.ok_or("no image given")?,
+        inputs,
         model: model.ok_or("--model is required")?,
         charset,
         height,
         max_width,
         detector,
+        json,
     })
 }
 
-fn run(opts: &Options) -> Result<(), String> {
-    let image = OcrImageOwned::from_file(&opts.image).map_err(|e| e.to_string())?;
+fn build_engine(opts: &Options) -> Result<OcrEngine, String> {
     let bytes = std::fs::read(&opts.model).map_err(|e| format!("reading model: {e}"))?;
 
     let mut backend = NativeBackend::new();
@@ -84,20 +212,63 @@ fn run(opts: &Options) -> Result<(), String> {
         .with_preprocessor(DefaultPreprocessor::new())
         .with_recognizer(recognizer)
         .with_post_processor(DefaultPostprocessor::new());
-    let engine = match &opts.detector {
-        None => builder.with_detector(ClassicalDetector::default()).build(),
-        Some(path) => {
-            let bytes = std::fs::read(path).map_err(|e| format!("reading detector: {e}"))?;
+    let engine = match detector_source(opts)? {
+        DetectorSource::Classical => builder.with_detector(ClassicalDetector::default()).build(),
+        DetectorSource::Neural(path) => {
+            let bytes = std::fs::read(&path).map_err(|e| format!("reading detector {}: {e}", path.display()))?;
             let mut backend = NativeBackend::new();
             backend.load_model(&bytes).map_err(|e| e.to_string())?;
             builder.with_detector(DefaultDetector::new(backend)).build()
         }
     }
     .map_err(|e| e.to_string())?;
+    Ok(engine)
+}
 
-    let doc = engine.process(&image.view()).map_err(|e| e.to_string())?;
-    for line in doc.lines() {
-        println!("[{:.2}] {}", line.confidence, line.text);
+fn process_input(engine: &OcrEngine, input: &Input) -> Result<Document, String> {
+    let image = match input {
+        Input::File(path) => OcrImageOwned::from_file(path).map_err(|e| e.to_string())?,
+        Input::Stdin => {
+            let mut bytes = Vec::new();
+            std::io::stdin().read_to_end(&mut bytes).map_err(|e| format!("reading stdin: {e}"))?;
+            OcrImageOwned::from_bytes(&bytes).map_err(|e| e.to_string())?
+        }
+    };
+    engine.process(&image.view()).map_err(|e| e.to_string())
+}
+
+fn run(opts: &Options) -> Result<(), String> {
+    let inputs = expand_inputs(&opts.inputs)?;
+    let engine = build_engine(opts)?;
+    let multi = inputs.len() > 1;
+
+    let mut json_rows = Vec::new();
+    let mut failed = 0usize;
+    for input in &inputs {
+        let label = input.label();
+        let doc = match process_input(&engine, input) {
+            Ok(doc) => doc,
+            Err(msg) => {
+                eprintln!("error: {label}: {msg}");
+                failed += 1;
+                continue;
+            }
+        };
+        if opts.json {
+            let file = multi.then_some(label.as_str());
+            push_json_rows(doc.lines(), file, &mut json_rows);
+        } else {
+            let prefix = if multi { format!("{label}\t") } else { String::new() };
+            for line in doc.lines() {
+                println!("{prefix}[{:.2}] {}", line.confidence, line.text);
+            }
+        }
+    }
+    if opts.json {
+        print_json_rows(&json_rows);
+    }
+    if failed > 0 {
+        return Err(format!("{failed} of {} input(s) failed", inputs.len()));
     }
     Ok(())
 }
@@ -106,6 +277,10 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{}", usage());
+        return ExitCode::SUCCESS;
+    }
+    if args.iter().any(|a| a == "--version") {
+        println!("tpt-ocr {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let opts = match parse_args(&args) {
