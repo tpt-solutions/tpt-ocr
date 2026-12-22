@@ -118,7 +118,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] CI: byte-compile the `tools/` Python scripts (new `python-tools` job)
 - [ ] CI: run the `tools/` Python scripts on a small fixture set (only compile is checked so far)
 - [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0284 (limit 0.05), neural 0.0223 (limit 0.04). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
-- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.04, classical 0.05 (40-page fixture, about 1,200 characters)
+- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.036, classical 0.045 (40-page fixture, about 1,200 characters, fine-tuned recogniser)
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [ ] Benchmark tracking in CI so speed claims can be checked over time
 - [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). Still missing: `bench`, `fetch-model`
@@ -132,8 +132,13 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [ ] Tiny edge demo: read meters or 7-segment and 5x7 labels on a microcontroller
 - [ ] Confidence-based review queue with per-character confidence
 
+### Results
+
+- [x] Recogniser fine-tune: three epochs from the committed checkpoint, lr 3e-4, on 100k new synthetic lines (seed 3), `tools/crnn/train.py --init`. Synthetic val CER 0.0031 -> 0.0024 (exact 0.9775 -> 0.9815). 40-page fixture: classical 0.0284 -> 0.0254, neural 0.0223 -> 0.0161. Fixture model replaced with the INT8 export. Random-token errors not yet checked one by one
+
 ## Ongoing
 
 - [x] Publish README with usage example and license notice
 - [ ] Check every new dependency against the license policy before adding it
 - [ ] Update CLEAN_ROOM.md for each module implemented
+

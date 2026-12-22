@@ -43,3 +43,8 @@ eval-lines dataset model="models/crnn.tptm" limit="2000":
 # Detector on labelled pages: just eval-pages data/det_val models/detector.tptm [limit]
 eval-pages dataset model limit="500":
     cargo run -q --release --features std --example eval_detect -- {{dataset}} {{model}} {{limit}}
+
+# Speed and accuracy of both models on the synthetic sets (prints ms per line or page)
+bench:
+    cargo run -q --release --features std --example eval_lines -- data/synth_val models/crnn.tptm 500
+    cargo run -q --release --features std --example eval_detect -- data/det_val models/detector.tptm 100
