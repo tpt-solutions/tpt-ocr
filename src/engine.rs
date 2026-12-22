@@ -4,11 +4,12 @@
 //! The pipeline driver and its builder.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use crate::error::OcrError;
 use crate::image::OcrImage;
 use crate::traits::{Detector, PostProcessor, Preprocessor, Recognizer};
-use crate::types::Document;
+use crate::types::{Document, TextRegion};
 
 /// A configured OCR pipeline. Build one with [`OcrEngine::builder`].
 pub struct OcrEngine {
@@ -22,6 +23,15 @@ impl OcrEngine {
     /// Starts a builder with no components set.
     pub fn builder() -> OcrEngineBuilder {
         OcrEngineBuilder::default()
+    }
+
+    /// Runs only the preprocessor and detector, and returns the text regions in pixel
+    /// coordinates of `image`. Use this to get boxes without recognition, or to pick
+    /// regions to crop before running [`process`](Self::process).
+    pub fn detect(&self, image: &OcrImage) -> Result<Vec<TextRegion>, OcrError> {
+        let prepared = self.preprocessor.process(image)?;
+        let binary = prepared.binary.view();
+        self.detector.detect(&binary)
     }
 
     /// Runs the four stages on `image`.
@@ -110,6 +120,22 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(err, OcrError::Config("detector not set"));
+    }
+
+    #[test]
+    fn detect_returns_no_regions_on_blank_page() {
+        use crate::detect::ClassicalDetector;
+        use alloc::vec;
+        let data = vec![255u8; 16 * 16];
+        let img = OcrImage::new(&data, 16, 16, 16, 1).unwrap();
+        let engine = OcrEngine::builder()
+            .with_preprocessor(DefaultPreprocessor::new())
+            .with_detector(ClassicalDetector::default())
+            .with_recognizer(NoRecognizer)
+            .with_post_processor(DefaultPostprocessor::new())
+            .build()
+            .unwrap();
+        assert!(engine.detect(&img).unwrap().is_empty());
     }
 
     #[test]
