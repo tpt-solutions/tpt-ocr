@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::ctc::greedy_decode;
+use crate::ctc::greedy_decode_biased;
 use crate::error::OcrError;
 use crate::image::OcrImage;
 use crate::tensor::{Tensor, TensorBackend};
@@ -25,6 +25,12 @@ use crate::types::{Line, Rect, TextRegion};
 /// Paper margin added on each side of a region before recognition, in pixels.
 /// Training lines have 6 to 17 px of paper either side of the text.
 pub const HORIZONTAL_MARGIN: usize = 8;
+
+/// Added to the space class's logit before decoding. The recogniser under-produces spaces
+/// between words after the random-token fine-tune. Tuned on the synthetic validation set
+/// (CER 0.0022 -> 0.0020, exact 0.9820 -> 0.9825 at 2.0). Larger values fix more spaces on
+/// the 40-page fixture but did not improve the synthetic set (3.0: exact 0.9815).
+pub const SPACE_BIAS: f32 = 2.0;
 
 /// Recognizer that runs a CRNN-style model through a [`TensorBackend`].
 #[derive(Debug)]
@@ -94,7 +100,9 @@ impl<B: TensorBackend> Recognizer for CrnnRecognizer<B> {
         for region in regions {
             let input = self.prepare(image, region)?;
             let logits = self.backend.run_inference(&input)?;
-            let decoded = greedy_decode(&logits, 0)?;
+            // Class k is charset[k - 1], so the space class is its position plus one.
+            let space = self.charset.iter().position(|&c| c == ' ').map(|k| (k + 1, SPACE_BIAS));
+            let decoded = greedy_decode_biased(&logits, 0, space)?;
             if decoded.labels.is_empty() {
                 continue;
             }
