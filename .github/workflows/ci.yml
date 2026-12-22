@@ -44,7 +44,7 @@ jobs:
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r tools/requirements.txt
-      - name: Smoke test: generate data, train one epoch each, export
+      - name: "Smoke test: generate data, train one epoch each, export"
         run: sh tools/smoke.sh
 
   no-std:
