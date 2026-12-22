@@ -64,12 +64,12 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] Verify each font and corpus license; record in `DATA_LICENSES.md` (all assets are our own; MJSynth and SynthText excluded)
 - [x] Train CRNN recognizer (trained on CPU: no GPU on this machine. 6 epochs on 100k synthetic lines; validation CER 0.0031, exact 0.979 on 2,000 lines)
 - [x] Train DB or EAST detector (own DB-style segmentation net, trained on CPU on 6,000 synthetic pages; box F1 0.553 on 500 validation pages, vs 0.232 classical. Not the exact DB or EAST architecture)
-- [ ] Export both models to ONNX (dropped with TractBackend). Models export to the `TPTM` format via `native::encode_model` instead (blocked: needs trained models)
+- [x] ~~Export both models to ONNX~~ dropped with TractBackend. Both models are exported to the `TPTM` format via `native::encode_model` (`crnn.tptm`, `crnn_int8.tptm`, `detector.tptm` in `models/`)
 - [x] Implement pure-Rust greedy CTC decoder
 - [x] Implement `DefaultRecognizer` and `DefaultDetector` (`DefaultDetector` in src/detect/neural.rs; the default recogniser is `CrnnRecognizer` over `NativeBackend`)
 - [x] Implement `DefaultPostprocessor` (unicode-normalization, confidence)
 - [x] Builder API: `OcrEngine::builder()` as in spec section 7
-- [ ] Test: accuracy benchmark on held-out synthetic set and a small real-scan set (synthetic held-out done: CER 0.0031. Real-scan set still missing: no real scans available here. A PIL-font sample page gives garbage output, so generalisation is unproven)
+- [ ] Test: accuracy benchmark on held-out synthetic set and a small real-scan set (synthetic held-out done: CER 0.0024 after the fine-tune. Real-scan set still missing: no real scans available here. A PIL-font sample page gives garbage output, so generalisation is unproven)
 - [ ] **Milestone:** read text accurately from the Phase 2 bounding boxes (synthetic lines: yes. Sample page: no. Blocked on real-scan data and a fix for the domain gap)
 
 ## Phase 4: Native backend and optimization (spec weeks 10–12)
@@ -99,25 +99,25 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] Add `tools/requirements.txt` and `tools/README.md` covering training, export and eval (commands checked against the scripts)
 - [x] Clean up `models/`: canonical set is `crnn.tptm` (fine-tuned f32), `crnn_int8.tptm` (same bytes as the fixture) and `detector.tptm`. Checkpoints, logs and superseded models are in `models/archive/` (nothing deleted). No `epoch0` file existed
 - [x] `examples/quickstart/`: sample page, recorded output and the ground truth. Output re-recorded after the recogniser fine-tune: all four lines match the ground truth
-- [ ] Recipes in `examples/`: batch CLI, library embedding, custom recogniser, fixed-format field reader (serial numbers, meters, labels), train on your own font
+- [ ] Recipes in `examples/`: partial. Done: batch CLI, library embedding (`examples/recipes/embed.rs`), custom recogniser (`custom_recognizer.rs`), fixed-format field reader (`field_reader.rs`). Not done: train on your own font (the generator has only its built-in 5x7 font, so this needs a new rendering path)
 - [ ] `cargo generate` template for a project that depends on tpt-ocr
 - [ ] Docs: architecture page and a "bring your own model" guide
-- [ ] Issue template: "model accuracy on my document" (asks for a sample and the expected output)
+- [x] Issue template: "model accuracy on my document" (`.github/ISSUE_TEMPLATE/model-accuracy.yml`, asks for a sample and the expected output)
 
 ### CLI features
 
 - [x] `--json` output: an array of `text`, `confidence` and pixel box (`x`, `y`, `width`, `height`), in reading order
 - [x] Multiple images, directories (every PNG or JPEG in them, sorted), and stdin (`-`). With several inputs, text lines start with the input name and a tab, and JSON objects get a `file` key. A failing input is reported and the rest still run. Exit code is 1 if any failed
 - [x] `--version`
-- [ ] `--threshold` to flag low-confidence lines
-- [ ] Expose detected boxes from the library API, not only text
+- [x] `--threshold` to flag low-confidence lines (text: `[0.42 LOW]`; JSON: `low_confidence`. Exit code unchanged)
+- [x] Expose detected boxes from the library API, not only text (`OcrEngine::detect`, returns `TextRegion`s in pixel coordinates)
 
 ### Automation and CI
 
 - [x] CI: run `cargo test --all-targets` and clippy `--all-targets` so examples compile
 - [x] CI: byte-compile the `tools/` Python scripts (new `python-tools` job)
-- [ ] CI: run the `tools/` Python scripts on a small fixture set (only compile is checked so far)
-- [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0284 (limit 0.05), neural 0.0223 (limit 0.04). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
+- [x] CI: run the `tools/` Python scripts end to end on a tiny generated set (`tools/smoke.sh`: data, one epoch each, f32 and INT8 export; also `just py-smoke`). Checks that the pipeline runs, not accuracy
+- [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0254 (limit 0.030), neural 0.0161 (limit 0.020). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
 - [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.020, classical 0.030 (40-page fixture, about 1,200 characters, fine-tuned recogniser; measured 0.0161 and 0.0254)
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [ ] Benchmark tracking in CI so speed claims can be checked over time
@@ -135,6 +135,8 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 ### Results
 
 - [x] Recogniser fine-tune: three epochs from the committed checkpoint, lr 3e-4, on 100k new synthetic lines (seed 3), `tools/crnn/train.py --init`. Synthetic val CER 0.0031 -> 0.0024 (exact 0.9775 -> 0.9815). 40-page fixture: classical 0.0284 -> 0.0254, neural 0.0223 -> 0.0161. Fixture model replaced with the INT8 export. Random-token errors not yet checked one by one
+
+- [x] Random-token retrain, measured. Not promoted. `gen_dataset ... tokens` makes token-heavy lines (about half the parts are random tokens). Candidates are in `models/` (not committed): `crnn_tok` (60k token lines, 3 epochs from `crnn_ft`): token set CER 0.0176 -> 0.0092, 40-page neural 0.0161 -> 0.0192. `crnn_mix` (30k normal + 60k token lines, 2 epochs): token set CER 0.0102 (exact 0.913), standard synthetic val 0.0024 -> 0.0019, 40-page classical 0.0254 -> 0.0231, 40-page neural 0.0161 -> 0.0192 (still under the 0.020 limit). Decision: the neural fixture is about 4 characters worse, which is within noise, but it is the default CLI path. Promote `crnn_mix` only if you accept that trade. If so, re-export INT8, update the fixture and release notes, and lower the ratchet
 
 ## Ongoing
 
