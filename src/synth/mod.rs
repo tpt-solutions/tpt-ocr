@@ -117,6 +117,27 @@ pub fn sample_text(rng: &mut Rng) -> String {
     out
 }
 
+/// Like [`sample_text`], but about half of the parts are random tokens, not words.
+/// Used for the recogniser's random-token training data, where the baseline model is weakest.
+pub fn sample_text_tokens(rng: &mut Rng) -> String {
+    let parts = 2 + rng.below(3);
+    let mut out = String::new();
+    for i in 0..parts {
+        if i > 0 {
+            out.push(' ');
+        }
+        if rng.below(100) < 50 {
+            out.push_str(WORDS[rng.below(WORDS.len())]);
+        } else {
+            let len = 2 + rng.below(6);
+            for _ in 0..len {
+                out.push(TOKEN_CHARS[rng.below(TOKEN_CHARS.len())] as char);
+            }
+        }
+    }
+    out
+}
+
 /// Renders `text` as a grey line image of height [`LINE_HEIGHT`].
 ///
 /// Dark ink on a light, slightly uneven background. The line is randomly
@@ -296,6 +317,22 @@ mod tests {
             assert!(!s.is_empty());
             assert!(s.chars().all(|c| font::glyph(c).is_some()), "unsupported char in {s:?}");
         }
+    }
+
+    #[test]
+    fn sample_text_tokens_uses_supported_characters_and_more_tokens() {
+        let mut r = Rng::new(4);
+        let mut with_token = 0;
+        for _ in 0..200 {
+            let s = sample_text_tokens(&mut r);
+            assert!(!s.is_empty());
+            assert!(s.chars().all(|c| font::glyph(c).is_some()), "unsupported char in {s:?}");
+            if s.split(' ').any(|part| !WORDS.contains(&part)) {
+                with_token += 1;
+            }
+        }
+        // Each part is a token with probability 1/2, so almost every line has one.
+        assert!(with_token > 150, "only {with_token} of 200 lines had a token");
     }
 
     #[test]
