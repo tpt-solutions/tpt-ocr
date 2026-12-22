@@ -255,7 +255,7 @@ impl<'a> Reader<'a> {
     fn f32s(&mut self, n: usize) -> Result<Vec<f32>, OcrError> {
         let bytes = n.checked_mul(4).ok_or(OcrError::Backend("model size overflow"))?;
         let b = self.take(bytes)?;
-        Ok(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        Ok(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
     }
 
     /// Reads a weight tensor of `n` values, honouring the version's dtype byte.
