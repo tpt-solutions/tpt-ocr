@@ -94,11 +94,11 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 ### Adoption
 
-- [ ] Publish trained models (`crnn`, `detector`, INT8 variant) as versioned GitHub Release assets with SHA-256 checksums. Own-trained, so the licence rules allow it
+- [ ] Publish trained models (`crnn`, `detector`, INT8 variant) as versioned GitHub Release assets with SHA-256 checksums. Own-trained, so the licence rules allow it. Release notes and `SHA256SUMS` are drafted for the promoted recogniser; the GitHub release itself is not created yet
 - [ ] Add `tpt-ocr fetch-model` to download and verify a model
 - [x] Add `tools/requirements.txt` and `tools/README.md` covering training, export and eval (commands checked against the scripts)
 - [x] Clean up `models/`: canonical set is `crnn.tptm` (fine-tuned f32), `crnn_int8.tptm` (same bytes as the fixture) and `detector.tptm`. Checkpoints, logs and superseded models are in `models/archive/` (nothing deleted). No `epoch0` file existed
-- [x] `examples/quickstart/`: sample page, recorded output and the ground truth. Output re-recorded after the recogniser fine-tune: all four lines match the ground truth
+- [x] `examples/quickstart/`: sample page, recorded output and the ground truth. Output re-recorded after the mixed-data fine-tune: three of four lines match; `its great part` now reads `its greatpart` (known trade-off, see the release notes)
 - [ ] Recipes in `examples/`: partial. Done: batch CLI, library embedding (`examples/recipes/embed.rs`), custom recogniser (`custom_recognizer.rs`), fixed-format field reader (`field_reader.rs`). Not done: train on your own font (the generator has only its built-in 5x7 font, so this needs a new rendering path)
 - [ ] `cargo generate` template for a project that depends on tpt-ocr
 - [ ] Docs: architecture page and a "bring your own model" guide
@@ -117,8 +117,8 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] CI: run `cargo test --all-targets` and clippy `--all-targets` so examples compile
 - [x] CI: byte-compile the `tools/` Python scripts (new `python-tools` job)
 - [x] CI: run the `tools/` Python scripts end to end on a tiny generated set (`tools/smoke.sh`: data, one epoch each, f32 and INT8 export; also `just py-smoke`). Checks that the pipeline runs, not accuracy
-- [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0254 (limit 0.030), neural 0.0161 (limit 0.020). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
-- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.020, classical 0.030 (40-page fixture, about 1,200 characters, fine-tuned recogniser; measured 0.0161 and 0.0254)
+- [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0231 (limit 0.025), neural 0.0192 (limit 0.020). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
+- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.020, classical 0.025 (40-page fixture, about 1,200 characters, mixed-data recogniser; measured 0.0192 and 0.0231)
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [ ] Benchmark tracking in CI so speed claims can be checked over time
 - [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). `bench` added (runs both evals; ran fine: recogniser 5.84 ms/line, CER 0.0033; detector F1 0.851 on 100 pages, 243 ms/page). Still missing: `fetch-model`
@@ -136,7 +136,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 - [x] Recogniser fine-tune: three epochs from the committed checkpoint, lr 3e-4, on 100k new synthetic lines (seed 3), `tools/crnn/train.py --init`. Synthetic val CER 0.0031 -> 0.0024 (exact 0.9775 -> 0.9815). 40-page fixture: classical 0.0284 -> 0.0254, neural 0.0223 -> 0.0161. Fixture model replaced with the INT8 export. Random-token errors not yet checked one by one
 
-- [x] Random-token retrain, measured. Not promoted. `gen_dataset ... tokens` makes token-heavy lines (about half the parts are random tokens). Candidates are in `models/` (not committed): `crnn_tok` (60k token lines, 3 epochs from `crnn_ft`): token set CER 0.0176 -> 0.0092, 40-page neural 0.0161 -> 0.0192. `crnn_mix` (30k normal + 60k token lines, 2 epochs): token set CER 0.0102 (exact 0.913), standard synthetic val 0.0024 -> 0.0019, 40-page classical 0.0254 -> 0.0231, 40-page neural 0.0161 -> 0.0192 (still under the 0.020 limit). Decision: the neural fixture is about 4 characters worse, which is within noise, but it is the default CLI path. Promote `crnn_mix` only if you accept that trade. If so, re-export INT8, update the fixture and release notes, and lower the ratchet
+- [x] Random-token retrain, measured, and promoted. `crnn_mix` is now `models/crnn.tptm` (previous files in `models/archive/`). `gen_dataset ... tokens` makes token-heavy lines (about half the parts are random tokens). Candidates are in `models/` (not committed): `crnn_tok` (60k token lines, 3 epochs from `crnn_ft`): token set CER 0.0176 -> 0.0092, 40-page neural 0.0161 -> 0.0192. `crnn_mix` (30k normal + 60k token lines, 2 epochs): token set CER 0.0102 (exact 0.913), standard synthetic val 0.0024 -> 0.0019, 40-page classical 0.0254 -> 0.0231, 40-page neural 0.0161 -> 0.0192 (still under the 0.020 limit). Decision: promoted (see the next entry)
 
 ## Ongoing
 
