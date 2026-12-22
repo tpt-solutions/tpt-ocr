@@ -97,8 +97,8 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [ ] Publish trained models (`crnn`, `detector`, INT8 variant) as versioned GitHub Release assets with SHA-256 checksums. Own-trained, so the licence rules allow it
 - [ ] Add `tpt-ocr fetch-model` to download and verify a model
 - [x] Add `tools/requirements.txt` and `tools/README.md` covering training, export and eval (commands checked against the scripts)
-- [ ] Clean up `models/`: keep one canonical set of models, move checkpoints (`.pt`), `epoch0` and duplicates out
-- [x] `examples/quickstart/`: sample page, recorded output and the ground truth. The output is not yet correct, and the README says so
+- [x] Clean up `models/`: canonical set is `crnn.tptm` (fine-tuned f32), `crnn_int8.tptm` (same bytes as the fixture) and `detector.tptm`. Checkpoints, logs and superseded models are in `models/archive/` (nothing deleted). No `epoch0` file existed
+- [x] `examples/quickstart/`: sample page, recorded output and the ground truth. Output re-recorded after the recogniser fine-tune: all four lines match the ground truth
 - [ ] Recipes in `examples/`: batch CLI, library embedding, custom recogniser, fixed-format field reader (serial numbers, meters, labels), train on your own font
 - [ ] `cargo generate` template for a project that depends on tpt-ocr
 - [ ] Docs: architecture page and a "bring your own model" guide
@@ -118,10 +118,10 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [x] CI: byte-compile the `tools/` Python scripts (new `python-tools` job)
 - [ ] CI: run the `tools/` Python scripts on a small fixture set (only compile is checked so far)
 - [x] End-to-end regression fixture: 40 pages with ground truth (`tests/fixtures/regression`, made by `examples/gen_regression`, about 1 MB) and the two models (`tests/fixtures/models`, 274 KB). `tests/regression.rs` runs the same engine as the CLI, for both the classical and neural detectors, and checks CER (whitespace removed) against a ratchet. Current CER on the 40-page fixture: classical 0.0284 (limit 0.05), neural 0.0223 (limit 0.04). It runs in the `std` CI jobs. Difference from the plan: it calls the engine directly, not the CLI binary. Limits only go down
-- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.036, classical 0.045 (40-page fixture, about 1,200 characters, fine-tuned recogniser)
+- [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.020, classical 0.030 (40-page fixture, about 1,200 characters, fine-tuned recogniser; measured 0.0161 and 0.0254)
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [ ] Benchmark tracking in CI so speed claims can be checked over time
-- [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). Still missing: `bench`, `fetch-model`
+- [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). `bench` added (runs both evals; ran fine: recogniser 5.84 ms/line, CER 0.0033; detector F1 0.851 on 100 pages, 243 ms/page). Still missing: `fetch-model`
 - [ ] Dependency update bot (Dependabot or Renovate) for Cargo, with the licence check on each update
 
 ### Innovation (proposals, not committed)

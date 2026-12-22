@@ -32,11 +32,11 @@ const CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVW
 /// Classical detector. Measured 0.0254 on the 40-page fixture with the fine-tuned recogniser
 /// (0.0284 with the previous one; 0.6312 on the first 10-page fixture before line merging,
 /// the natural-scale recogniser input and the margin).
-const MAX_CER_CLASSICAL: f64 = 0.045;
+const MAX_CER_CLASSICAL: f64 = 0.030;
 /// Neural detector, the CLI default. Measured 0.0161 on the 40-page fixture with the
 /// fine-tuned recogniser (0.0223 with the previous one; 0.3085 on the 10-page fixture before
 /// the same changes).
-const MAX_CER_NEURAL: f64 = 0.036;
+const MAX_CER_NEURAL: f64 = 0.020;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(path)

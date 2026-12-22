@@ -25,14 +25,15 @@ go to
 [`expected.txt`](expected.txt) is what this version of the CLI prints:
 
 ```
-[0.93] also beeO
+[0.93] also been
 [0.93] its great part
 [1.00] 898
 [1.00] go to
 ```
 
-One character is wrong: `beeO` for `been`. The other three lines are exact. The
-regression test scores the whole fixture at CER 0.0142 (see [TODO.md](../../TODO.md)).
+All four lines match the ground truth. The regression test scores the 40-page fixture at
+neural CER 0.0161 and classical CER 0.0254 (see [TODO.md](../../TODO.md)). Other pages still
+have errors, so check your own documents.
 
 ## Other options
 
