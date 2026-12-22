@@ -4,7 +4,7 @@
 //! `tpt-ocr` command-line tool: recognises the text in an image.
 //!
 //! ```text
-//! tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--json]
+//! tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--threshold <0..1>] [--json]
 //! ```
 //!
 //! Inputs: a PNG or JPEG file, a directory (every PNG or JPEG in it, sorted), or `-` for an
@@ -14,6 +14,8 @@
 //!
 //! Each detected line is printed as `[confidence] text`. With more than one input, each line
 //! starts with the input name and a tab. With `--json`, output is one array of objects.
+//! `--threshold` marks lines whose confidence is below the value: `[0.42 LOW] text` in text
+//! output, and a `low_confidence` key in JSON. The exit code does not change.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -37,10 +39,11 @@ struct Options {
     max_width: usize,
     detector: Option<String>,
     json: bool,
+    threshold: Option<f32>,
 }
 
 fn usage() -> &'static str {
-    "usage: tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--json]\n       tpt-ocr --version"
+    "usage: tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--threshold <0..1>] [--json]\n       tpt-ocr --version"
 }
 
 /// Writes `s` as a JSON string literal.
@@ -61,15 +64,30 @@ fn json_string(s: &str) -> String {
     out
 }
 
+/// Whether a line is below the `--threshold` value. Always false without a threshold.
+fn is_low(confidence: f32, threshold: Option<f32>) -> bool {
+    threshold.is_some_and(|t| confidence < t)
+}
+
 /// Adds one JSON object per line to `rows`. Boxes are in pixels. `file` adds a `"file"` key.
-fn push_json_rows<'a>(lines: impl Iterator<Item = &'a Line>, file: Option<&str>, rows: &mut Vec<String>) {
+/// With a threshold, each object also gets `"low_confidence"`.
+fn push_json_rows<'a>(
+    lines: impl Iterator<Item = &'a Line>,
+    file: Option<&str>,
+    threshold: Option<f32>,
+    rows: &mut Vec<String>,
+) {
     for l in lines {
         let file_field = match file {
             Some(f) => format!("\"file\": {}, ", json_string(f)),
             None => String::new(),
         };
+        let low_field = match threshold {
+            Some(_) => format!(", \"low_confidence\": {}", is_low(l.confidence, threshold)),
+            None => String::new(),
+        };
         rows.push(format!(
-            "  {{{file_field}\"text\": {}, \"confidence\": {:.4}, \"x\": {}, \"y\": {}, \"width\": {}, \"height\": {}}}",
+            "  {{{file_field}\"text\": {}, \"confidence\": {:.4}, \"x\": {}, \"y\": {}, \"width\": {}, \"height\": {}{low_field}}}",
             json_string(&l.text),
             l.confidence,
             l.bbox.x,
@@ -168,6 +186,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut max_width = 512usize;
     let mut detector = None;
     let mut json = false;
+    let mut threshold = None;
     let mut inputs = Vec::new();
 
     let mut it = args.iter();
@@ -178,6 +197,13 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--charset" => charset = value("--charset")?,
             "--detector" => detector = Some(value("--detector")?),
             "--json" => json = true,
+            "--threshold" => {
+                let t: f32 = value("--threshold")?.parse().map_err(|_| "--threshold must be a number")?;
+                if !(0.0..=1.0).contains(&t) {
+                    return Err("--threshold must be between 0 and 1".into());
+                }
+                threshold = Some(t);
+            }
             "--height" => height = value("--height")?.parse().map_err(|_| "--height must be a number")?,
             "--max-width" => {
                 max_width = value("--max-width")?.parse().map_err(|_| "--max-width must be a number")?
@@ -197,6 +223,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         max_width,
         detector,
         json,
+        threshold,
     })
 }
 
@@ -256,11 +283,12 @@ fn run(opts: &Options) -> Result<(), String> {
         };
         if opts.json {
             let file = multi.then_some(label.as_str());
-            push_json_rows(doc.lines(), file, &mut json_rows);
+            push_json_rows(doc.lines(), file, opts.threshold, &mut json_rows);
         } else {
             let prefix = if multi { format!("{label}\t") } else { String::new() };
             for line in doc.lines() {
-                println!("{prefix}[{:.2}] {}", line.confidence, line.text);
+                let flag = if is_low(line.confidence, opts.threshold) { " LOW" } else { "" };
+                println!("{prefix}[{:.2}{flag}] {}", line.confidence, line.text);
             }
         }
     }
