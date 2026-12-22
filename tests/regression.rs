@@ -29,12 +29,12 @@ use tpt_ocr::{
 /// Same charset as `DEFAULT_CHARSET` in `src/main.rs`.
 const CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-/// Classical detector. Measured 0.0213 on the fixture (was 0.6312 before line merging, the
-/// natural-scale recogniser input and the horizontal margin).
-const MAX_CER_CLASSICAL: f64 = 0.04;
-/// Neural detector, the CLI default. Measured 0.0106 on the fixture (was 0.3085 before line
-/// merging, the natural-scale recogniser input and the horizontal margin).
-const MAX_CER_NEURAL: f64 = 0.03;
+/// Classical detector. Measured 0.0284 on the 40-page fixture (was 0.6312 on the first
+/// 10-page fixture, before line merging, the natural-scale recogniser input and the margin).
+const MAX_CER_CLASSICAL: f64 = 0.05;
+/// Neural detector, the CLI default. Measured 0.0223 on the 40-page fixture (was 0.3085 on
+/// the 10-page fixture, before the same changes).
+const MAX_CER_NEURAL: f64 = 0.04;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(path)
