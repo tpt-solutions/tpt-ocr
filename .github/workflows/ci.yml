@@ -47,6 +47,25 @@ jobs:
       - name: "Smoke test: generate data, train one epoch each, export"
         run: sh tools/smoke.sh
 
+  bench:
+    name: Benchmark (synthetic set, master only)
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tools/bench.sh
+        run: sh tools/bench.sh > bench.txt
+      - name: Add results to the job summary
+        run: |
+          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ github.sha }}
+          path: bench.txt
+
   no-std:
     name: no_std build (bare-metal target)
     runs-on: ubuntu-latest
