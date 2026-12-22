@@ -75,7 +75,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 ## Phase 4: Native backend and optimization (spec weeks 10–12)
 
 - [x] Implement `NativeBackend` (pure-Rust, `no_std` + alloc). Plain loops, no SIMD yet. Uses the `TPTM` model format
-- [ ] Quantize CRNN and detector to INT8 (partial: weight-only INT8 storage in TPTM v2. Models are 4x smaller, CER unchanged (0.0031 vs 0.0031). Compute is still f32, so no integer kernels yet. Detector not yet quantized)
+- [ ] Quantize CRNN and detector to INT8 (partial: weight-only INT8 storage in TPTM v2. The recogniser is 4x smaller with no CER change. The detector INT8 is 4x smaller (47 KB vs 186 KB), but F1 drops from 0.8376 to 0.8270 on 500 synthetic pages. Not shipped by default: a decision is needed. Compute is still f32, so no integer kernels yet)
 - [x] Verify `no_std` build for the core (excluding file I/O)
 - [ ] Benchmark NativeBackend (speed, memory) (partial: recogniser 5.6 ms/line and detector 0.25 s/page at 320x320 after the convolution rewrite, from 72 ms and 3.8 s. Memory not measured. No SIMD intrinsics yet)
 - [x] CLI binary: `tpt-ocr scan.png --model m.tptm` outputs text (wiring tested with a hand-built model; real output needs a trained model)
