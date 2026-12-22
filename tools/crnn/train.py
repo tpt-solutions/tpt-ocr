@@ -120,6 +120,7 @@ def main():
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--threads", type=int, default=os.cpu_count() or 4)
     p.add_argument("--max-train", type=int, default=0, help="use only the first N training lines (0 = all)")
+    p.add_argument("--init", default="", help="start from this checkpoint (.pt) instead of random weights")
     args = p.parse_args()
 
     torch.set_num_threads(args.threads)
@@ -133,6 +134,9 @@ def main():
     print(f"train {len(train_rows)} lines, val {len(val_rows)} lines, {CLASSES} classes", flush=True)
 
     model = CRNN(CLASSES)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, map_location="cpu"))
+        print(f"initialised from {args.init}", flush=True)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
     ctc = torch.nn.CTCLoss(blank=0, zero_infinity=True)
     total_steps = args.epochs * ((len(train_rows) + args.batch - 1) // args.batch)
