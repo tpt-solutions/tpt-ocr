@@ -9,7 +9,7 @@
 //! `[T, C]` output with greedy CTC. Class `0` is the blank. Class `k` maps to
 //! `charset[k - 1]`.
 //!
-//! No trained weights are bundled. Model training is tracked separately.
+//! Trained models are loaded at run time. See `models/` and the release notes for the files.
 
 use alloc::string::String;
 use alloc::vec;
