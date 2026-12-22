@@ -15,7 +15,7 @@ opt-level = 3
 [features]
 default = []
 # Enables file I/O and the `image` crate (PNG/JPEG), and the std-only backends.
-std = ["dep:image"]
+std = ["dep:image", "dep:sha2"]
 # Enables serde derives on the output types.
 serde = ["dep:serde"]
 
@@ -25,6 +25,8 @@ log = { version = "0.4", default-features = false }
 unicode-normalization = { version = "0.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+# std only: `fetch-model` checks a downloaded file with SHA-256. The download itself uses the system `curl`.
+sha2 = { version = "0.10", default-features = false, optional = true }
 
 [[bin]]
 name = "tpt-ocr"

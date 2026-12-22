@@ -43,7 +43,7 @@ struct Options {
 }
 
 fn usage() -> &'static str {
-    "usage: tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--threshold <0..1>] [--json]\n       tpt-ocr --version"
+    "usage: tpt-ocr <image|dir|-> ... --model <model.tptm> [--detector <model.tptm|classical>] [--charset <chars>] [--height <px>] [--max-width <px>] [--threshold <0..1>] [--json]\n       tpt-ocr fetch-model <crnn|crnn_int8|detector> [--dir <dir>]\n       tpt-ocr --version"
 }
 
 /// Writes `s` as a JSON string literal.
@@ -301,8 +301,68 @@ fn run(opts: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// `tpt-ocr fetch-model <crnn|crnn_int8|detector> [--dir <dir>] [--release <tag>] [--base-url <url>]`
+fn fetch_model_usage() -> &'static str {
+    "usage: tpt-ocr fetch-model <crnn|crnn_int8|detector> [--dir <dir>] [--release <tag>] [--base-url <url>]\n\
+     downloads a released model, checks it against SHA256SUMS, and writes it to --dir (default models)"
+}
+
+fn fetch_model_cli(args: &[String]) -> ExitCode {
+    use tpt_ocr::fetch::{fetch_model, FetchOptions, FetchOutcome};
+
+    let mut options = FetchOptions::default();
+    let mut name = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut value = |flag: &str| it.next().cloned().ok_or(format!("{flag} needs a value"));
+        let parsed = match arg.as_str() {
+            "-h" | "--help" => {
+                println!("{}", fetch_model_usage());
+                return ExitCode::SUCCESS;
+            }
+            "--dir" => value("--dir").map(|v| options.dir = PathBuf::from(v)),
+            "--release" => value("--release").map(|v| options.release = v),
+            "--base-url" => value("--base-url").map(|v| options.base_url = v),
+            s if s.starts_with("--") => Err(format!("unknown option {s}")),
+            s if name.is_none() => {
+                name = Some(s.to_string());
+                Ok(())
+            }
+            s => Err(format!("unexpected argument {s}")),
+        };
+        if let Err(msg) = parsed {
+            eprintln!("error: {msg}");
+            eprintln!("{}", fetch_model_usage());
+            return ExitCode::from(2);
+        }
+    }
+    let Some(name) = name else {
+        eprintln!("error: fetch-model needs a model name");
+        eprintln!("{}", fetch_model_usage());
+        return ExitCode::from(2);
+    };
+    options.name = name;
+    match fetch_model(&options) {
+        Ok(FetchOutcome::Downloaded(path)) => {
+            println!("downloaded and verified {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Ok(FetchOutcome::UpToDate(path)) => {
+            println!("already up to date: {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("fetch-model") {
+        return fetch_model_cli(&args[1..]);
+    }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{}", usage());
         return ExitCode::SUCCESS;

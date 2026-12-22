@@ -14,6 +14,8 @@ extern crate alloc;
 pub mod ctc;
 pub mod detect;
 pub mod engine;
+#[cfg(feature = "std")]
+pub mod fetch;
 pub mod error;
 pub mod image;
 pub mod layout;
