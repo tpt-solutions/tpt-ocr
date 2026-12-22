@@ -26,17 +26,14 @@ go to
 
 ```
 [0.95] also been
-[0.97] its greatpart
+[0.96] its great part
 [1.00] 898
 [1.00] go to
 ```
 
-Three lines match the ground truth. The space in `its great part` is missing: the recogniser
-merged the two words. The earlier model got this line right, and the change is a known
-trade-off of the mixed-data model (see [TODO.md](../../TODO.md)). The regression test scores
-the 40-page fixture at neural CER 0.0192 and classical CER 0.0231. The regression test removes
-whitespace before scoring, so it does not catch missing spaces. Other pages still have errors,
-so check your own documents.
+All four lines match the ground truth. The regression test scores the 40-page fixture at
+neural CER 0.0192 and classical CER 0.0231 with whitespace removed. With spaces counted it
+scores 0.0233 and 0.0329. Other pages still have errors, so check your own documents.
 
 ## Other options
 

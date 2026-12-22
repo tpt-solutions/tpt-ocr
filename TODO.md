@@ -138,6 +138,8 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 
 - [x] Random-token retrain, measured, and promoted. `crnn_mix` is now `models/crnn.tptm` (previous files in `models/archive/`). `gen_dataset ... tokens` makes token-heavy lines (about half the parts are random tokens). Candidates are in `models/` (not committed): `crnn_tok` (60k token lines, 3 epochs from `crnn_ft`): token set CER 0.0176 -> 0.0092, 40-page neural 0.0161 -> 0.0192. `crnn_mix` (30k normal + 60k token lines, 2 epochs): token set CER 0.0102 (exact 0.913), standard synthetic val 0.0024 -> 0.0019, 40-page classical 0.0254 -> 0.0231, 40-page neural 0.0161 -> 0.0192 (still under the 0.020 limit). Decision: promoted (see the next entry)
 
+- [x] Missing spaces after the mixed-data fine-tune. The fixture's spaced CER was 0.0288 (neural), against 0.0199 for the previous model. Added a decoder bias on the space class (`recognize::SPACE_BIAS` = 2.0, tuned on the synthetic validation set, not the fixture). Spaced CER is now neural 0.0233, classical 0.0329. The regression test gates the spaced CER (limits 0.025 and 0.035). Still open: the spaced gap to the previous model, which is most of the neural difference now
+
 ## Ongoing
 
 - [x] Publish README with usage example and license notice

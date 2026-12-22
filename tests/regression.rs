@@ -37,6 +37,11 @@ const MAX_CER_CLASSICAL: f64 = 0.025;
 /// mixed-data recogniser (0.0161 with the previous fine-tune, 0.0223 before that; 0.3085 on
 /// the 10-page fixture before the same changes).
 const MAX_CER_NEURAL: f64 = 0.020;
+/// CER with spaces kept, so missing word breaks count. Measured with the space bias in
+/// `recognize::SPACE_BIAS` (2.0): neural 0.0233, classical 0.0329. Without the bias the
+/// neural value was 0.0288.
+const MAX_CER_SPACED_NEURAL: f64 = 0.025;
+const MAX_CER_SPACED_CLASSICAL: f64 = 0.035;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(path)
@@ -83,11 +88,13 @@ fn strip_ws(s: &str) -> Vec<char> {
     s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// Runs the engine on every fixture page and returns the overall CER.
-fn corpus_cer(neural_detector: bool) -> f64 {
+/// Runs the engine on every fixture page. Returns the overall CER with whitespace removed,
+/// and the CER with spaces kept (so a missing space between words counts as an error).
+fn corpus_cer(neural_detector: bool) -> (f64, f64) {
     let engine = engine(neural_detector);
     let labels = fs::read_to_string(fixture("regression/labels.tsv")).expect("read labels");
     let (mut edits, mut ref_chars, mut pages) = (0usize, 0usize, 0usize);
+    let (mut spaced_edits, mut spaced_chars) = (0usize, 0usize);
     for row in labels.lines() {
         let mut cols = row.split('\t');
         let name = cols.next().expect("page name");
@@ -101,28 +108,39 @@ fn corpus_cer(neural_detector: bool) -> f64 {
         eprintln!("{name}: edits {e} / {} chars  hyp {hyp:?}", t.len());
         edits += e;
         ref_chars += t.len();
+        spaced_edits += edit_distance(&hyp.chars().collect::<Vec<_>>(), &truth.chars().collect::<Vec<_>>());
+        spaced_chars += truth.chars().count();
         pages += 1;
     }
     assert!(pages > 0, "fixture has no pages");
     let cer = edits as f64 / ref_chars.max(1) as f64;
-    eprintln!("neural detector: {neural_detector}  pages {pages}  CER {cer:.4}");
-    cer
+    let spaced = spaced_edits as f64 / spaced_chars.max(1) as f64;
+    eprintln!("neural detector: {neural_detector}  pages {pages}  CER {cer:.4}  CER with spaces {spaced:.4}");
+    (cer, spaced)
 }
 
 #[test]
 fn classical_detector_cer_within_ratchet() {
-    let cer = corpus_cer(false);
+    let (cer, spaced) = corpus_cer(false);
     assert!(
         cer <= MAX_CER_CLASSICAL,
         "classical-detector CER {cer:.4} is above the ratchet {MAX_CER_CLASSICAL:.4}"
+    );
+    assert!(
+        spaced <= MAX_CER_SPACED_CLASSICAL,
+        "classical-detector CER with spaces {spaced:.4} is above the ratchet {MAX_CER_SPACED_CLASSICAL:.4}"
     );
 }
 
 #[test]
 fn neural_detector_cer_within_ratchet() {
-    let cer = corpus_cer(true);
+    let (cer, spaced) = corpus_cer(true);
     assert!(
         cer <= MAX_CER_NEURAL,
         "neural-detector CER {cer:.4} is above the ratchet {MAX_CER_NEURAL:.4}"
+    );
+    assert!(
+        spaced <= MAX_CER_SPACED_NEURAL,
+        "neural-detector CER with spaces {spaced:.4} is above the ratchet {MAX_CER_SPACED_NEURAL:.4}"
     );
 }
