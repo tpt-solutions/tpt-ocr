@@ -1,6 +1,6 @@
 Written for: people who download tpt-ocr models to run the OCR CLI or library.
 
-# tpt-ocr models, release 2026-12-23 (draft)
+# tpt-ocr models, release 2026-12-23
 
 Three trained models for the tpt-ocr engine: a text-line recogniser in full precision, the same recogniser quantised to INT8, and a text-box detector. All three were trained by TPT Solutions on our own synthetic data. No third-party data or pretrained weights were used.
 
@@ -68,5 +68,5 @@ Use `crnn_int8.tptm` in place of `crnn.tptm` if disk space or memory matters mor
 
 ## Release
 
-- Tag: `models-TBD` (to be chosen when published)
+- Tag: `models-2026-12-23` (on commit `e3f35f8`, which is on `origin/master`)
 - Assets: the three `.tptm` files and `SHA256SUMS`
