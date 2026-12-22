@@ -1,11 +1,12 @@
 # tpt-ocr
 
 A modular, pure-Rust OCR engine from TPT Solutions. The core pipeline is
-`no_std + alloc`. The optional `std` feature adds file I/O.
+`no_std + alloc`. The optional `std` feature adds file I/O and the CLI.
 
-Status: early development. Phases 1 and 2 (preprocessing, classical detection,
-reading order) are implemented. The neural recognizer needs trained weights,
-which are not yet available. See [TODO.md](TODO.md) and [spec.txt](spec.txt).
+**Status: early development.** The recogniser and detector are trained and
+run in pure Rust. End-to-end accuracy on whole pages is not yet good: the
+detection stage splits text lines, so the CLI output is weaker than the
+recogniser's own numbers. See [TODO.md](TODO.md) for the open issues.
 
 ## Pipeline
 
@@ -16,54 +17,97 @@ image → Preprocessor → Detector → Recognizer → PostProcessor → Documen
          deskew)
 ```
 
-Each stage is a trait. Replace any stage without changing the others.
+Each stage is a trait, so you can replace any stage without changing the others.
 
-## Usage
+## Quick start
 
-The classical stages run today. Use a recognizer that implements
-`tpt_ocr::Recognizer` (for example `CrnnRecognizer` over a `TensorBackend`
-once a model is available):
+No trained model is published yet, so you need a `.tptm` model file. Either
+train one (see [tools/README.md](tools/README.md)) or use the models from your
+own training run.
+
+```sh
+cargo build --release --features std
+target/release/tpt-ocr scan.png --model models/crnn.tptm
+```
+
+Each detected line prints as `[confidence] text`. Add a detector model for
+better boxes:
+
+```sh
+target/release/tpt-ocr scan.png --model models/crnn.tptm --detector models/detector.tptm
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--model <file>` | required | Recogniser model (`.tptm`) |
+| `--detector <file>` | classical | Neural detector model (`.tptm`) |
+| `--charset <chars>` | printable ASCII | Output characters, in class order from 1 |
+| `--height <px>` | 32 | Recogniser input height |
+| `--max-width <px>` | 512 | Recogniser input width cap |
+| `-h`, `--help` | | Print usage and exit |
+
+Exit codes: `0` success, `1` runtime error, `2` bad arguments.
+
+## Library
+
+Add the crate with the `std` feature for file loading:
+
+```toml
+[dependencies]
+tpt-ocr = { path = "../tpt-ocr", features = ["std"] }
+```
 
 ```rust
+use tpt_ocr::native::NativeBackend;
+use tpt_ocr::recognize::CrnnRecognizer;
 use tpt_ocr::{
     ClassicalDetector, DefaultPostprocessor, DefaultPreprocessor, OcrEngine, OcrImageOwned,
+    TensorBackend,
 };
 
-let engine = OcrEngine::builder()
-    .with_preprocessor(DefaultPreprocessor::new())
-    .with_detector(ClassicalDetector::default())
-    .with_recognizer(my_recognizer)            // any `impl tpt_ocr::Recognizer`
-    .with_post_processor(DefaultPostprocessor::new())
-    .build()?;
+const CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-let image = OcrImageOwned::from_file("scan.png")?;   // requires the `std` feature
-for line in engine.process(&image.view())?.lines() {
-    println!("[{:.2}] {}", line.confidence, line.text);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut backend = NativeBackend::new();
+    backend.load_model(&std::fs::read("models/crnn.tptm")?)?;
+    let recognizer = CrnnRecognizer::new(backend, CHARSET, 32, 512)?;
+
+    let engine = OcrEngine::builder()
+        .with_preprocessor(DefaultPreprocessor::new())
+        .with_detector(ClassicalDetector::default())
+        .with_recognizer(recognizer)
+        .with_post_processor(DefaultPostprocessor::new())
+        .build()?;
+
+    let image = OcrImageOwned::from_file("scan.png")?;
+    for line in engine.process(&image.view())?.lines() {
+        println!("[{:.2}] {}", line.confidence, line.text);
+    }
+    Ok(())
 }
 ```
 
+Any stage can be swapped for your own type that implements the matching trait
+(`Preprocessor`, `Detector`, `Recognizer`, `PostProcessor`).
+
 Cropping never allocates. `OcrImage::sub_image` returns a view over the parent buffer.
 
-### Features
+## Features
 
 | Feature | Default | Adds |
 |---|---|---|
-| `std` | no | PNG/JPEG loading and saving (`image` crate) |
+| `std` | no | File loading, PNG/JPEG I/O (`image` crate), the CLI |
 | `serde` | no | `Serialize`/`Deserialize` for output types |
 
-### Binarize an image
+## Building and testing
 
 ```sh
-cargo run --example binarize --features std -- scan.png binarized.png
+cargo test --all-targets --features std,serde                              # full suite
+cargo test --all-targets                                                   # no_std core
+cargo check --no-default-features --target thumbv7em-none-eabihf           # bare-metal check
 ```
 
-## Building
-
-```sh
-cargo test                       # no_std core
-cargo test --features std,serde  # everything
-cargo check --no-default-features --target thumbv7em-none-eabihf   # bare-metal check
-```
+The examples (data generation, evaluation) need `--features std`. [tools/README.md](tools/README.md) shows how they fit into training.
 
 ## Licence
 

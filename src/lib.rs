@@ -33,5 +33,5 @@ pub use crate::image::{OcrImage, OcrImageOwned};
 pub use crate::postprocess::DefaultPostprocessor;
 pub use crate::preprocess::DefaultPreprocessor;
 pub use crate::tensor::{Tensor, TensorBackend};
-pub use crate::traits::{Detector, PostProcessor, Preprocessor, Recognizer};
+pub use crate::traits::{Detector, PostProcessor, Prepared, Preprocessor, Recognizer};
 pub use crate::types::{Document, Line, Point, Rect, TextRegion};

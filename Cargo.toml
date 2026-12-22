@@ -8,6 +8,10 @@ authors = ["TPT Solutions"]
 readme = "README.md"
 publish = false
 
+[profile.test]
+# The end-to-end regression test runs real inference. Unoptimized it takes minutes.
+opt-level = 3
+
 [features]
 default = []
 # Enables file I/O and the `image` crate (PNG/JPEG), and the std-only backends.
@@ -41,4 +45,12 @@ required-features = ["std"]
 
 [[example]]
 name = "eval_detect"
+required-features = ["std"]
+
+[[example]]
+name = "eval_lines"
+required-features = ["std"]
+
+[[example]]
+name = "gen_regression"
 required-features = ["std"]

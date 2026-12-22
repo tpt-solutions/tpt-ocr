@@ -9,10 +9,19 @@ use crate::error::OcrError;
 use crate::image::{OcrImage, OcrImageOwned};
 use crate::types::{Document, Line, TextRegion};
 
+/// Output of stage 1: two images with the same geometry (same deskew, same size).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    /// Single-channel binarized image (ink `0`, paper `255`). Input to the detector.
+    pub binary: OcrImageOwned,
+    /// Single-channel grayscale image. Input to the recognizer, which was trained on grayscale.
+    pub gray: OcrImageOwned,
+}
+
 /// Stage 1: classical image preparation (grayscale, binarize, deskew).
 pub trait Preprocessor {
-    /// Produces a prepared copy of the input.
-    fn process(&self, image: &OcrImage) -> Result<OcrImageOwned, OcrError>;
+    /// Produces the binarized and grayscale versions of the input.
+    fn process(&self, image: &OcrImage) -> Result<Prepared, OcrError>;
 }
 
 /// Stage 2: localisation of text regions.

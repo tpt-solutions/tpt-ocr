@@ -1,0 +1,6 @@
+# Python dependencies for the training and export scripts in tools/.
+# Verified with: torch 2.8.0 (CPU build), numpy 2.3.4, Pillow 11.3.0, Python 3.12.
+# Install the CPU wheel of torch from https://pytorch.org if you have no GPU.
+torch>=2.0
+numpy>=1.24
+Pillow>=10.0

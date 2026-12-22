@@ -14,7 +14,7 @@ fn main() -> Result<(), OcrError> {
         std::process::exit(2);
     }
     let input = OcrImageOwned::from_file(&args[1])?;
-    let out = DefaultPreprocessor::new().process(&input.view())?;
+    let out = DefaultPreprocessor::new().process(&input.view())?.binary;
     out.save_png(&args[2])?;
     println!("wrote {} ({}x{})", args[2], out.width(), out.height());
     Ok(())

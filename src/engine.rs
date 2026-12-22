@@ -26,14 +26,16 @@ impl OcrEngine {
 
     /// Runs the four stages on `image`.
     ///
-    /// The detector and recognizer both see the preprocessed image, so the
-    /// recognizer's input is binarized, not the original colour.
+    /// The detector sees the binarized image. The recognizer sees the grayscale
+    /// image, which it was trained on. Both have the same geometry, so the
+    /// detector's boxes apply to either.
     pub fn process(&self, image: &OcrImage) -> Result<Document, OcrError> {
         let prepared = self.preprocessor.process(image)?;
-        let view = prepared.view();
-        let regions = self.detector.detect(&view)?;
+        let binary = prepared.binary.view();
+        let regions = self.detector.detect(&binary)?;
         log::debug!("detected {} text regions", regions.len());
-        let lines = self.recognizer.recognize(&view, &regions)?;
+        let gray = prepared.gray.view();
+        let lines = self.recognizer.recognize(&gray, &regions)?;
         log::debug!("recognised {} lines", lines.len());
         self.post_processor.process(lines)
     }
@@ -124,5 +126,32 @@ mod tests {
             .build()
             .unwrap();
         assert!(engine.process(&img).unwrap().is_empty());
+    }
+
+    /// Fails unless the recognizer receives the grayscale image (value 100 stays 100).
+    struct ExpectGray;
+    impl Recognizer for ExpectGray {
+        fn recognize(&self, image: &OcrImage, _: &[crate::types::TextRegion]) -> Result<Vec<crate::types::Line>, OcrError> {
+            match image.pixel(10, 10) {
+                Some(&[100]) => Ok(Vec::new()),
+                _ => Err(OcrError::Backend("recogniser did not get grayscale input")),
+            }
+        }
+    }
+
+    #[test]
+    fn recognizer_gets_grayscale_detector_gets_binary() {
+        use crate::detect::ClassicalDetector;
+        use alloc::vec;
+        let data = vec![100u8; 64 * 64];
+        let img = OcrImage::new(&data, 64, 64, 64, 1).unwrap();
+        let engine = OcrEngine::builder()
+            .with_preprocessor(DefaultPreprocessor::new())
+            .with_detector(ClassicalDetector::default())
+            .with_recognizer(ExpectGray)
+            .with_post_processor(DefaultPostprocessor::new())
+            .build()
+            .unwrap();
+        assert!(engine.process(&img).is_ok());
     }
 }

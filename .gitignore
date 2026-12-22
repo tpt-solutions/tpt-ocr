@@ -6,7 +6,7 @@ target/
 
 # Training data and large model artifacts (keep out of git)
 data/
-models/
+/models/
 *.onnx
 
 # Editors and OS files

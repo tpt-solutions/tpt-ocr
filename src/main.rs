@@ -53,7 +53,6 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--max-width" => {
                 max_width = value("--max-width")?.parse().map_err(|_| "--max-width must be a number")?
             }
-            "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             s => {
                 if image.replace(s.to_string()).is_some() {
@@ -105,12 +104,14 @@ fn run(opts: &Options) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("{}", usage());
+        return ExitCode::SUCCESS;
+    }
     let opts = match parse_args(&args) {
         Ok(o) => o,
         Err(msg) => {
-            if !msg.is_empty() {
-                eprintln!("error: {msg}");
-            }
+            eprintln!("error: {msg}");
             eprintln!("{}", usage());
             return ExitCode::from(2);
         }
