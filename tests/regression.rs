@@ -29,13 +29,13 @@ use tpt_ocr::{
 /// Same charset as `DEFAULT_CHARSET` in `src/main.rs`.
 const CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-/// Classical detector. Measured 0.0254 on the 40-page fixture with the fine-tuned recogniser
-/// (0.0284 with the previous one; 0.6312 on the first 10-page fixture before line merging,
-/// the natural-scale recogniser input and the margin).
-const MAX_CER_CLASSICAL: f64 = 0.030;
-/// Neural detector, the CLI default. Measured 0.0161 on the 40-page fixture with the
-/// fine-tuned recogniser (0.0223 with the previous one; 0.3085 on the 10-page fixture before
-/// the same changes).
+/// Classical detector. Measured 0.0231 on the 40-page fixture with the mixed-data recogniser
+/// (0.0254 with the previous fine-tune, 0.0284 before that; 0.6312 on the first 10-page
+/// fixture before line merging, the natural-scale recogniser input and the margin).
+const MAX_CER_CLASSICAL: f64 = 0.025;
+/// Neural detector, the CLI default. Measured 0.0192 on the 40-page fixture with the
+/// mixed-data recogniser (0.0161 with the previous fine-tune, 0.0223 before that; 0.3085 on
+/// the 10-page fixture before the same changes).
 const MAX_CER_NEURAL: f64 = 0.020;
 
 fn fixture(path: &str) -> PathBuf {

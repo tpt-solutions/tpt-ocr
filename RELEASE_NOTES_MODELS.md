@@ -8,8 +8,8 @@ Three trained models for the tpt-ocr engine: a text-line recogniser in full prec
 
 | File | Size | SHA-256 | Format | What it is |
 |---|---|---|---|---|
-| `crnn.tptm` | 348,276 bytes | `924b171f538d06518a8de8943e1a383edca3b33c1d4dfb56de0e450846718364` | TPTM v1 | Text-line recogniser, f32 weights. Use this one for the highest accuracy. |
-| `crnn_int8.tptm` | 88,290 bytes | `cd2bd8985bc39f244d127039d4c24bd485e1c800b7fd69f0a9e160740729598c` | TPTM v2 | The same recogniser with INT8 weight storage. About 4x smaller. Accuracy is the same on our test sets. Compute is still f32. |
+| `crnn.tptm` | 348,276 bytes | `73149bf0e334d45c10a00dc1109d249a96f6bfab8afcb747a8158c465e760f14` | TPTM v1 | Text-line recogniser, f32 weights. Use this one for the highest accuracy. |
+| `crnn_int8.tptm` | 88,290 bytes | `9ccde95bc221a96b21c3a51750bd6bdfea084efa368d0a8de80480ef5d951078` | TPTM v2 | The same recogniser with INT8 weight storage. About 4x smaller. Accuracy is the same on our test sets. Compute is still f32. |
 | `detector.tptm` | 185,856 bytes | `1aa30344c961debd1855c6e0f3e1a9bec08dc9fc776e02cdd230317bd22e4c5b` | TPTM v1 | Text-box detector. The CLI uses it by default. |
 
 Verify a download before you use it:
@@ -26,14 +26,18 @@ Measured with the repository's evaluation examples on our own synthetic test set
 
 | Model | Test set | Result |
 |---|---|---|
-| `crnn.tptm` | 500 synthetic text lines | Character error rate 0.0024, exact-line match 0.9820. Speed 5.4 to 5.8 ms per line on the development machine (desktop CPU, release build). |
+| `crnn.tptm` | 2,000 synthetic text lines (held-out seed) | Character error rate 0.0018, exact-line match 0.9850. Speed about 5.6 ms per line on the development machine (desktop CPU, release build). |
+| `crnn.tptm` | 1,000 synthetic lines with random tokens | Character error rate 0.0102, exact-line match 0.9130. Previous release: 0.0176 and 0.8890. |
 | `crnn_int8.tptm` | Same as above, as used by the test fixture | Same accuracy as `crnn.tptm` on our test sets. |
 | `detector.tptm` | 500 synthetic pages | Box precision 0.854, recall 0.822, F1 0.838. About 244 ms per page at 320x320 on the development machine. |
-| All, end to end | 40-page regression fixture (about 1,200 characters) | Neural detector: character error rate 0.0161. Classical detector: 0.0254. |
+| All, end to end | 40-page regression fixture (about 1,200 characters) | Neural detector: character error rate 0.0192. Classical detector: 0.0231. The previous release scored 0.0161 and 0.0254. |
 
 ## Changes since the previous models
 
-- The recogniser was fine-tuned for three more epochs on 100,000 new synthetic lines, at a lower learning rate. Validation character error rate went from 0.0031 to 0.0024. Exact-line match went from 0.9785 to 0.9820.
+- The recogniser was fine-tuned for two more epochs, at a lower learning rate, on a mix of 30,000 normal synthetic lines and 60,000 lines with many random tokens (about half of each line). The aim was the random-token weakness noted in earlier releases.
+- Standard synthetic validation: character error rate 0.0024 to 0.0018, exact-line match 0.9820 to 0.9850.
+- Random-token synthetic lines: character error rate 0.0176 to 0.0102.
+- Trade-off: on the 40-page fixture the neural-detector result got slightly worse (0.0161 to 0.0192, about four characters), while the classical result improved (0.0254 to 0.0231).
 - The INT8 file was re-exported from the fine-tuned recogniser.
 - The detector is unchanged from the previous release.
 
@@ -49,6 +53,7 @@ Measured with the repository's evaluation examples on our own synthetic test set
 - **Trained only on synthetic text.** Accuracy on scanned documents, photographs, handwriting and unusual fonts is not measured. In our early tests, a page rendered with a different font gave poor output. Check the model on your own documents before you rely on it.
 - **Random-looking strings are the weakest case.** Most remaining errors in our fixture are on lines of random tokens, such as `M9` or `X?bR`, and on stray noise. Dictionary words are almost always exact.
 - **The recogniser expects grey, not binarised, input.** The engine handles this. Pass it the grey image if you call the recogniser directly.
+- **Spaces can be lost.** The mixed-data recogniser merged two words on the quickstart page (`its great part` read as `its greatpart`). The earlier model read it correctly. The character error rate above removes whitespace, so it does not show this.
 - **No spaces in the scoring.** The character error rate above removes whitespace, because the detector does not yet restore spaces between words.
 
 ## Using these files
