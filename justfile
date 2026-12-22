@@ -26,6 +26,10 @@ no-std:
 py-check:
     python -m py_compile tools/export.py tools/tptm_weights.py tools/crnn/*.py tools/detector/*.py
 
+# Smoke test of the Python tools: tiny synthetic data, one epoch each, export (same as CI)
+py-smoke:
+    sh tools/smoke.sh
+
 # Run the CLI on one image: just scan path/to/image.png [models/crnn.tptm]
 scan image model="models/crnn.tptm":
     cargo run -q --release --features std --bin tpt-ocr -- {{image}} --model {{model}}

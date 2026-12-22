@@ -1,0 +1,58 @@
+name: Model accuracy on my document
+description: Report text that tpt-ocr reads wrongly on your own document
+title: "Accuracy: "
+labels: ["accuracy"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. The bundled models are trained on synthetic English text,
+        so real scans, unusual fonts and random codes are the cases we most need to see.
+        Please share only a sample you are allowed to share. Crop it to a few lines if you can,
+        and remove anything private.
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample image
+      description: Attach a PNG or JPEG (drag it into this box), or link to one. A crop of 3 to 10 lines is ideal.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected text
+      description: The correct transcription, line by line, exactly as it appears on the page.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Output from tpt-ocr
+      description: Paste the output. Use `tpt-ocr sample.png --model models/crnn.tptm --json` if you can.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: tpt-ocr version and model
+      description: Output of `tpt-ocr --version`, and which model file and detector you used (for example `crnn.tptm` with the neural detector, or `--detector classical`).
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: What kind of document is it?
+      options:
+        - Scan (flatbed or document scanner)
+        - Photo of a page
+        - Screenshot or rendered PDF
+        - Other (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Font, size, language, or whether the text is printed, typed or handwritten.

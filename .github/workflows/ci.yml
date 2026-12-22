@@ -38,6 +38,14 @@ jobs:
           python-version: "3.12"
       - name: Byte-compile training and export scripts
         run: python -m py_compile tools/export.py tools/tptm_weights.py tools/crnn/*.py tools/detector/*.py
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install CPU torch and the tool requirements
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r tools/requirements.txt
+      - name: Smoke test: generate data, train one epoch each, export
+        run: sh tools/smoke.sh
 
   no-std:
     name: no_std build (bare-metal target)
