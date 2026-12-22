@@ -1,0 +1,13 @@
+# Weekly update PRs for Cargo and the GitHub Actions used by CI.
+# Every PR runs the CI workflow, including `cargo deny check` (licence and ban policy in deny.toml),
+# so a dependency that breaks the licence rules fails the check before it merges.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
