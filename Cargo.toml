@@ -54,3 +54,18 @@ required-features = ["std"]
 [[example]]
 name = "gen_regression"
 required-features = ["std"]
+
+[[example]]
+name = "embed"
+path = "examples/recipes/embed.rs"
+required-features = ["std"]
+
+[[example]]
+name = "custom_recognizer"
+path = "examples/recipes/custom_recognizer.rs"
+required-features = ["std"]
+
+[[example]]
+name = "field_reader"
+path = "examples/recipes/field_reader.rs"
+required-features = ["std"]
