@@ -36,8 +36,8 @@ train-quick:
     cargo run --release --features std --example gen_dataset -- data/synth_val 500 2
     python tools/crnn/train.py --data data/synth_train --val data/synth_val --out models/crnn_quick.tptm --epochs 1 --max-train 5000
 
-# Recogniser on labelled line images: just eval-lines data/synth_val models/crnn_final.tptm [limit]
-eval-lines dataset model limit="2000":
+# Recogniser on labelled line images: just eval-lines data/synth_val models/crnn.tptm [limit]
+eval-lines dataset model="models/crnn.tptm" limit="2000":
     cargo run -q --release --features std --example eval_lines -- {{dataset}} {{model}} {{limit}}
 
 # Detector on labelled pages: just eval-pages data/det_val models/detector.tptm [limit]
