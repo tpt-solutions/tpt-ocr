@@ -59,6 +59,15 @@ Measured with the repository's evaluation examples on our own synthetic test set
 
 ## Using these files
 
+Download and check the files with the CLI (needs `curl` on the PATH):
+
+```sh
+tpt-ocr fetch-model crnn --dir models
+tpt-ocr fetch-model detector --dir models
+```
+
+Or run the CLI on files you already have:
+
 ```sh
 tpt-ocr scan.png --model models/crnn.tptm
 # uses models/detector.tptm from the same directory by default

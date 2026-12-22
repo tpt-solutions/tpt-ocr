@@ -95,7 +95,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 ### Adoption
 
 - [ ] Publish trained models (`crnn`, `detector`, INT8 variant) as versioned GitHub Release assets with SHA-256 checksums. Own-trained, so the licence rules allow it. Release notes and `SHA256SUMS` are drafted for the promoted recogniser; the GitHub release itself is not created yet
-- [ ] Add `tpt-ocr fetch-model` to download and verify a model
+- [x] Add `tpt-ocr fetch-model` to download and verify a model (`src/fetch.rs`). Uses the system `curl` for the download, because the TLS crates that would otherwise be needed bring in CDLA-licensed root certificates, which the licence policy does not allow. SHA-256 via `sha2`. Tested against a `file://` release folder. Not yet tried against a published GitHub release
 - [x] Add `tools/requirements.txt` and `tools/README.md` covering training, export and eval (commands checked against the scripts)
 - [x] Clean up `models/`: canonical set is `crnn.tptm` (fine-tuned f32), `crnn_int8.tptm` (same bytes as the fixture) and `detector.tptm`. Checkpoints, logs and superseded models are in `models/archive/` (nothing deleted). No `epoch0` file existed
 - [x] `examples/quickstart/`: sample page, recorded output and the ground truth. Output re-recorded after the mixed-data fine-tune: three of four lines match; `its great part` now reads `its greatpart` (known trade-off, see the release notes)
@@ -121,7 +121,7 @@ Source of truth: [spec.txt](spec.txt) (v0.2). Check items off as they're done.
 - [ ] Regression ratchet: lower the limits as the detectors improve. Current limits: neural 0.020, classical 0.025 (40-page fixture, about 1,200 characters, mixed-data recogniser; measured 0.0192 and 0.0231)
 - [ ] Release automation (`cargo-dist` or `release-plz`) for prebuilt binaries per platform
 - [x] Benchmark tracking in CI so speed claims can be checked over time. `tools/bench.sh` runs on master pushes: summary in the job page, artifact `bench-<sha>`. Hosted runners are noisy, so compare speed only roughly
-- [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). `bench` added (runs both evals; ran fine: recogniser 5.84 ms/line, CER 0.0033; detector F1 0.851 on 100 pages, 243 ms/page). Still missing: `fetch-model`
+- [x] Add a `justfile` with `test`, `regression`, `lint`, `no-std`, `py-check`, `scan`, `train-quick` (not yet run: `just` is not installed here, but each recipe is a command already verified). `eval-lines` and `eval-pages` added (both run). `bench` added (runs both evals; ran fine: recogniser 5.84 ms/line, CER 0.0033; detector F1 0.851 on 100 pages, 243 ms/page). `fetch-model` is a CLI subcommand, not a just recipe
 - [x] Dependency update bot: Dependabot for Cargo and GitHub Actions (`.github/dependabot.yml`). The licence check is `cargo deny` in CI, which runs on every PR, so each update is checked
 
 ### Innovation (proposals, not committed)
